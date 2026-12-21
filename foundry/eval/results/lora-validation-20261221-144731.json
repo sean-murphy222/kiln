@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-12-21T14:54:50",
+  "model": "microsoft/Phi-3.5-mini-instruct",
+  "n_train": 96,
+  "n_test": 16,
+  "training": {
+    "examples_train": 87,
+    "examples_val": 9,
+    "epochs": 2,
+    "lora_rank": 16,
+    "target_modules": [
+      "qkv_proj",
+      "o_proj"
+    ],
+    "steps": 22,
+    "seconds": 23.1,
+    "first_train_loss": 3.4996,
+    "final_train_loss": 1.1327,
+    "val_losses": [
+      1.636,
+      1.0791
+    ],
+    "peak_gpu_gb": 7.98,
+    "adapter_path": "C:\\dev\\KILN\\foundry\\eval\\.runs\\lora-20261221-144731\\adapter"
+  },
+  "base": {
+    "format_adherence": 0.0,
+    "mean_similarity": 0.6395637504756451,
+    "per_example": [
+      {
+        "format_ok": false,
+        "similarity": 0.6421
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7096
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6796
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6568
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6353
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.653
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5997
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5362
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6114
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6581
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5978
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6731
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.612
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5871
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6426
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7386
+      }
+    ],
+    "foundry_correct": 2,
+    "foundry_total": 16,
+    "generation_seconds": 50.7,
+    "sample_output": "Testing the cooling fan on the HPU-40 (Hardware Processing Unit) involves several steps, which may vary slightly depending on the specific model and manufacturer. Here's a general guide to help you test the cooling fan:\n\n1. Safety Precautions:\n   - Ensure the device is powered off and unplugged from any power source.\n   - Disconnect the device from any network connections.\n   - Wear appropriate personal protective equipment (PPE), such as gloves and safety glasses.\n\n2. Access the Cooling Fan:\n   - Locate the cooling fan on the HPU-40. It may be on the back, side, or top of"
+  },
+  "adapter": {
+    "format_adherence": 0.0,
+    "mean_similarity": 0.6774977743625641,
+    "per_example": [
+      {
+        "format_ok": false,
+        "similarity": 0.5972
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7679
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6419
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6318
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7039
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7805
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5949
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6396
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6334
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7106
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6685
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6763
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6984
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6659
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6327
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7966
+      }
+    ],
+    "foundry_correct": 5,
+    "foundry_total": 16,
+    "generation_seconds": 59.4,
+    "sample_output": "To test the cooling fan on the HPU-40, follow these steps:\n\n1. Ensure the system is at operating temperature.\n2. Locate the cooling fan and its associated wiring.\n3. Verify the fan operates when the system is at normal operating temperature.\n4. Record the results and any discrepancies in the maintenance log.\n\nReference: MPC 256000"
+  }
+}

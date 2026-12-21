@@ -162,3 +162,6 @@ ui-*.png
 
 # Retrieval eval caches (chunks + vectors for local PDFs; regenerate with scripts/eval_retrieval.py)
 quarry/eval/.cache/
+
+# LoRA validation working dirs (adapter weights, curricula); results JSON is committed
+foundry/eval/.runs/
