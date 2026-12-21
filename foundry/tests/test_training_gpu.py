@@ -90,6 +90,8 @@ def test_real_lora_train_produces_loadable_adapter(real_config: TrainingConfig) 
     assert (adapter / "adapter_config.json").exists()
     assert (adapter / "adapter_model.safetensors").exists()
     assert len(result.metrics_history) > 0  # real loss logged via the callback bridge
+    # A validation split exists, so the trainer evaluated at epoch end.
+    assert result.final_val_loss is not None
 
     # The freshly trained adapter loads and generates through the inference seam.
     from foundry.src.inference_backends import TransformersInference

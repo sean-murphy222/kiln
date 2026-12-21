@@ -148,9 +148,19 @@ def lora_config_kwargs(config: TrainingConfig) -> dict[str, Any]:
     }
 
 
-def sft_config_kwargs(config: TrainingConfig) -> dict[str, Any]:
-    """Build the keyword args for ``trl.SFTConfig`` from a TrainingConfig."""
-    return {
+def sft_config_kwargs(config: TrainingConfig, has_eval: bool = False) -> dict[str, Any]:
+    """Build the keyword args for ``trl.SFTConfig`` from a TrainingConfig.
+
+    Args:
+        config: The training configuration.
+        has_eval: Whether a validation split exists. When true, evaluation runs
+            at the end of every epoch so ``eval_loss`` is actually computed
+            (the trainer's default is never to evaluate).
+
+    Returns:
+        Keyword arguments for ``trl.SFTConfig``.
+    """
+    kwargs: dict[str, Any] = {
         "output_dir": str(config.output_dir),
         "num_train_epochs": config.epochs,
         "per_device_train_batch_size": config.batch_size,
@@ -164,7 +174,12 @@ def sft_config_kwargs(config: TrainingConfig) -> dict[str, Any]:
         "save_strategy": "no",
         "report_to": "none",
         "dataset_text_field": "text",
+        "gradient_checkpointing": bool(getattr(config, "gradient_checkpointing", False)),
     }
+    if has_eval:
+        kwargs["eval_strategy"] = "epoch"
+        kwargs["per_device_eval_batch_size"] = config.batch_size
+    return kwargs
 
 
 # ===================================================================
@@ -198,7 +213,11 @@ class _BridgeLogic:
             state: The HF ``TrainerState`` (provides ``global_step``/``epoch``).
         """
         if "loss" not in logs:
-            return  # eval-only or housekeeping logs carry no train loss
+            # Evaluation logs arrive separately from training logs; attach the
+            # validation loss to the most recent step instead of dropping it.
+            if "eval_loss" in logs:
+                self.handle_eval(logs)
+            return
         metrics = TrainingMetrics(
             epoch=int(getattr(state, "epoch", 0) or 0),
             step=int(getattr(state, "global_step", len(self.metrics_history) + 1)),
@@ -210,6 +229,21 @@ class _BridgeLogic:
         self.metrics_history.append(metrics)
         if self.callback is not None:
             self.callback.on_step(metrics)
+
+    def handle_eval(self, logs: dict[str, Any]) -> None:
+        """Record an evaluation result against the latest training step.
+
+        Args:
+            logs: HF log dict carrying ``eval_loss``.
+        """
+        if not self.metrics_history:
+            logger.debug("eval_loss logged before any training step; ignoring")
+            return
+        try:
+            value = float(logs["eval_loss"])
+        except (TypeError, ValueError, KeyError):
+            return
+        self.metrics_history[-1].val_loss = value
 
     def handle_epoch_end(self, state: Any) -> None:
         """Convert an ``on_epoch_end`` event into a callback notification.
@@ -334,6 +368,8 @@ class RealLoRABackend:
         started_at = datetime.now()
         adapter_path = Path(config.output_dir) / "adapter"
         total = len(train_data) + len(val_data)
+        trainer: Any = None
+        model: Any = None
         try:
             import torch
             from datasets import Dataset
@@ -355,7 +391,7 @@ class RealLoRABackend:
             )
 
             lora_config = LoraConfig(**lora_config_kwargs(config))
-            sft_config = SFTConfig(**sft_config_kwargs(config))
+            sft_config = SFTConfig(**sft_config_kwargs(config, has_eval=eval_ds is not None))
             model = AutoModelForCausalLM.from_pretrained(config.base_model, dtype=torch.bfloat16)
 
             logic = _BridgeLogic(callback, config)
@@ -412,3 +448,28 @@ class RealLoRABackend:
                 completed_at=datetime.now(),
                 error_message=str(exc),
             )
+        finally:
+            # Release the base model + optimizer state so a following inference
+            # load (e.g. base-vs-adapter comparison) fits on the same GPU. The
+            # locals must be dropped here; a helper cannot delete our names.
+            trainer = None
+            model = None
+            _release_gpu()
+
+
+def _release_gpu() -> None:
+    """Collect garbage and free cached CUDA memory.
+
+    Callers drop their own references to heavy objects first. Safe to call
+    when torch is unavailable or no GPU is present.
+    """
+    import gc
+
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # pragma: no cover - torch missing or CUDA unavailable
+        pass

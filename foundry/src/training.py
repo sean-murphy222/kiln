@@ -148,6 +148,8 @@ class TrainingConfig:
         gradient_accumulation_steps: Steps to accumulate before update.
         seed: Random seed for reproducibility.
         validation_split: Fraction of data held out for validation.
+        gradient_checkpointing: Trade compute for activation memory; lets a
+            3-4B model train in bf16 on a 16GB GPU.
     """
 
     base_model: str
@@ -164,6 +166,7 @@ class TrainingConfig:
     gradient_accumulation_steps: int = 4
     seed: int = 42
     validation_split: float = 0.1
+    gradient_checkpointing: bool = False
 
     def __post_init__(self) -> None:
         """Normalize types after construction."""
@@ -191,6 +194,7 @@ class TrainingConfig:
             "gradient_accumulation_steps": self.gradient_accumulation_steps,
             "seed": self.seed,
             "validation_split": self.validation_split,
+            "gradient_checkpointing": self.gradient_checkpointing,
         }
 
     @classmethod
@@ -220,6 +224,7 @@ class TrainingConfig:
             gradient_accumulation_steps=data.get("gradient_accumulation_steps", 4),
             seed=data.get("seed", 42),
             validation_split=data.get("validation_split", 0.1),
+            gradient_checkpointing=data.get("gradient_checkpointing", False),
         )
 
 
@@ -292,6 +297,19 @@ class TrainingResult:
     started_at: datetime | None = None
     completed_at: datetime | None = None
     error_message: str | None = None
+
+    @property
+    def final_train_loss(self) -> float | None:
+        """Last recorded training loss, or None if nothing was logged."""
+        return self.metrics_history[-1].train_loss if self.metrics_history else None
+
+    @property
+    def final_val_loss(self) -> float | None:
+        """Last recorded validation loss, or None if evaluation never ran."""
+        for metrics in reversed(self.metrics_history):
+            if metrics.val_loss is not None:
+                return metrics.val_loss
+        return None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary."""
@@ -590,7 +608,11 @@ class HyperparameterAutoConfig:
     """Auto-configures training hyperparameters based on curriculum size.
 
     Rules:
-        - Small (<100 examples): more epochs, lower LR, smaller rank
+        - Small (<100 examples): more epochs, small batch, full LR. Measured on
+          a real run (docs/TRAINING_VALIDATION.md): 5 epochs at lr 2e-4 with an
+          effective batch of 8 learned the target convention on every held-out
+          prompt, while the former "lower LR, batch 4" recipe (~30 optimizer
+          steps at 1e-4) underfit badly (val loss 1.44 vs 0.19).
         - Medium (100-300): default values
         - Large (>300): fewer epochs, larger batch, larger rank
     """
@@ -645,8 +667,8 @@ class HyperparameterAutoConfig:
         if curriculum_size < 100:
             return {
                 "epochs": 5,
-                "batch_size": 4,
-                "learning_rate": 1e-4,
+                "batch_size": 2,
+                "learning_rate": 2e-4,
                 "lora_rank": 16,
             }
         if curriculum_size <= 300:

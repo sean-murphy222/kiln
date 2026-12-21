@@ -725,11 +725,12 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 
 ### Sprint 21: Training truth and currency
 
-- [ ] **T-064** | P1 | 5 pts | Sprint 21
+- [x] **T-064** | P1 | 5 pts | Sprint 21 ✅
   **Title:** Real LoRA validation
   **Description:** Set `eval_strategy` so real eval_loss is recorded; run a real GPU base-vs-adapter comparison on the current default model with a synthetic style curriculum; document the measured result.
   **Files:** foundry/src/training_backends.py, foundry/tests/test_training_gpu.py, docs/TRAINING_VALIDATION.md
   **Depends On:** None
+  **Completed:** 2026-12-21 | Real eval_loss per epoch, GPU released after runs, gradient checkpointing; `scripts/validate_lora.py` on Phi-3.5-mini (RTX 5080): 2 epochs → adapter 0% format / 0.677 sim; 5 epochs → **100% format adherence, 16/16, sim 0.990** vs base 0% / 2/16 (docs/TRAINING_VALIDATION.md)
 
 - [ ] **T-065** | P2 | 3 pts | Sprint 21
   **Title:** Dependency pinning and upgrades

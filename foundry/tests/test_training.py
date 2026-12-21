@@ -601,7 +601,12 @@ class TestHyperparameterAutoConfig:
     """Tests for HyperparameterAutoConfig."""
 
     def test_small_curriculum(self, tmp_path: Path) -> None:
-        """Small curriculum (<100) gets more epochs and lower learning rate."""
+        """Small curriculum (<100) gets more epochs, a small batch, and the full LR.
+
+        Measured in docs/TRAINING_VALIDATION.md: the earlier "lower LR, batch 4"
+        recipe underfit (val loss 1.44); 5 epochs at 2e-4 with batch 2 reached
+        0.19 and full format adherence.
+        """
         auto = HyperparameterAutoConfig()
         config = auto.configure(
             curriculum_size=50,
@@ -610,7 +615,8 @@ class TestHyperparameterAutoConfig:
             output_dir=tmp_path / "output",
         )
         assert config.epochs > 3  # More epochs for small dataset
-        assert config.learning_rate < 2e-4  # Lower LR for small dataset
+        assert config.learning_rate == 2e-4  # Full LR; fewer steps need every one
+        assert config.batch_size == 2  # More optimizer steps per epoch
 
     def test_medium_curriculum(self, tmp_path: Path) -> None:
         """Medium curriculum (100-300) gets default hyperparameters."""
