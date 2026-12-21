@@ -29,9 +29,13 @@ live request paths:
 - **Hearth chat runs end-to-end but answers with zero document grounding** —
   `kiln_server.py:_create_default_rag_pipeline()` injects a `_StubRetrieval` that
   always returns `[]`. **This is the single biggest blocker.**
-- **Foundry** has real LoRA training (`RealLoRABackend`, validated) and real
-  inference (`TransformersInference`), both opt-in and never run end-to-end.
-  Merging is a no-op placeholder.
+- **Foundry** has real LoRA training (`RealLoRABackend`) and real inference
+  (`TransformersInference`), both opt-in. As of Dec 2026 (T-064) the path is
+  measured end to end: `scripts/validate_lora.py` trains an adapter on a
+  synthetic style curriculum and compares base vs adapter on held-out prompts
+  (0% → 100% format adherence, real validation loss; `docs/TRAINING_VALIDATION.md`).
+  A human-authored curriculum (T-020) is still the missing input. Merging is
+  a no-op placeholder.
 - **The UI is real for Quarry only.** `api/forge.ts`/`foundry.ts`/`hearth.ts`
   exist but are imported by no component; those three screens mutate local Zustand
   state with fabricated objects.

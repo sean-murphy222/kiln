@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from foundry.src import training_backends as tb
 from foundry.src.training import (
     TrainingConfig,
@@ -63,6 +65,91 @@ def test_training_config_roundtrips_gradient_checkpointing(tmp_path: Path) -> No
     restored = TrainingConfig.from_dict(config.to_dict())
     assert restored.gradient_checkpointing is True
     assert TrainingConfig.from_dict(_config(tmp_path).to_dict()).gradient_checkpointing is False
+
+
+# ---------------------------------------------------------------------------
+# Trainer kwargs adaptation across HF majors
+# ---------------------------------------------------------------------------
+
+
+class _LegacyConfig:
+    """transformers 4-style config: accepts warmup_ratio."""
+
+    def __init__(self, output_dir: str, warmup_ratio: float = 0.0, max_length: int = 1024) -> None:
+        pass
+
+
+class _ModernConfig:
+    """transformers 5-style config: warmup_ratio removed, warmup_steps takes a ratio."""
+
+    def __init__(self, output_dir: str, warmup_steps: float = 0, max_length: int = 1024) -> None:
+        pass
+
+
+class _OpenConfig:
+    def __init__(self, **kwargs: object) -> None:
+        pass
+
+
+def test_adapt_keeps_kwargs_for_legacy_config() -> None:
+    kwargs = {"output_dir": "o", "warmup_ratio": 0.03, "max_length": 256}
+    assert tb.adapt_trainer_kwargs(kwargs, _LegacyConfig) == kwargs
+
+
+def test_adapt_maps_warmup_ratio_to_warmup_steps_when_removed() -> None:
+    adapted = tb.adapt_trainer_kwargs(
+        {"output_dir": "o", "warmup_ratio": 0.03, "max_length": 256}, _ModernConfig
+    )
+    assert adapted == {"output_dir": "o", "warmup_steps": 0.03, "max_length": 256}
+
+
+def test_adapt_drops_unknown_keys_but_never_known_ones() -> None:
+    adapted = tb.adapt_trainer_kwargs(
+        {"output_dir": "o", "dataset_text_field": "text", "max_length": 8}, _ModernConfig
+    )
+    assert adapted == {"output_dir": "o", "max_length": 8}
+
+
+def test_adapt_passes_everything_to_a_var_kwargs_config() -> None:
+    kwargs = {"output_dir": "o", "anything": 1}
+    assert tb.adapt_trainer_kwargs(kwargs, _OpenConfig) == kwargs
+
+
+def test_real_sft_config_accepts_adapted_kwargs(tmp_path: Path) -> None:
+    """Whatever trl is installed, our kwargs must construct its SFTConfig."""
+    trl = pytest.importorskip("trl")
+    kwargs = sft_config_kwargs(_config(tmp_path), has_eval=True)
+    cfg = trl.SFTConfig(**tb.adapt_trainer_kwargs(kwargs, trl.SFTConfig))
+    assert cfg.num_train_epochs == 2
+
+
+# ---------------------------------------------------------------------------
+# Hub kernels opt-out (transformers 5 on Windows)
+# ---------------------------------------------------------------------------
+
+
+def test_hub_kernels_disabled_on_transformers_5(monkeypatch) -> None:
+    from foundry.src import backend_config as bc
+
+    monkeypatch.delenv("KILN_HUB_KERNELS", raising=False)
+    monkeypatch.setattr(bc, "transformers_major", lambda: 5)
+    assert bc.hub_kernels_kwargs() == {"use_kernels": False}
+
+
+def test_hub_kernels_not_mentioned_on_transformers_4(monkeypatch) -> None:
+    from foundry.src import backend_config as bc
+
+    monkeypatch.delenv("KILN_HUB_KERNELS", raising=False)
+    monkeypatch.setattr(bc, "transformers_major", lambda: 4)
+    assert bc.hub_kernels_kwargs() == {}
+
+
+def test_hub_kernels_opt_in_via_env(monkeypatch) -> None:
+    from foundry.src import backend_config as bc
+
+    monkeypatch.setenv("KILN_HUB_KERNELS", "1")
+    monkeypatch.setattr(bc, "transformers_major", lambda: 5)
+    assert bc.hub_kernels_kwargs() == {}
 
 
 # ---------------------------------------------------------------------------

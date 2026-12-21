@@ -1,0 +1,180 @@
+{
+  "generated_at": "2026-12-21T16:00:31",
+  "model": "microsoft/Phi-3.5-mini-instruct",
+  "n_train": 96,
+  "n_test": 16,
+  "training": {
+    "examples_train": 87,
+    "examples_val": 9,
+    "epochs": 5,
+    "lora_rank": 16,
+    "learning_rate": 0.0002,
+    "batch_size": 2,
+    "grad_accum": 4,
+    "target_modules": [
+      "qkv_proj",
+      "o_proj"
+    ],
+    "steps": 55,
+    "seconds": 47.7,
+    "first_train_loss": 3.5289289951324463,
+    "final_train_loss": 0.17907580733299255,
+    "val_losses": [
+      1.5244,
+      0.6012,
+      0.2805,
+      0.2075,
+      0.1929
+    ],
+    "peak_gpu_gb": 8.32,
+    "adapter_path": "C:\\dev\\KILN\\foundry\\eval\\.runs\\lora-20261221-155431\\adapter"
+  },
+  "base": {
+    "format_adherence": 0.0,
+    "mean_similarity": 0.6395637504756451,
+    "per_example": [
+      {
+        "format_ok": false,
+        "similarity": 0.6421
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7096
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6796
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6568
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6353
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.653
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5997
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5362
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6114
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6581
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5978
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6731
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.612
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.5871
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.6426
+      },
+      {
+        "format_ok": false,
+        "similarity": 0.7386
+      }
+    ],
+    "foundry_correct": 2,
+    "foundry_total": 16,
+    "generation_seconds": 57.0,
+    "sample_output": "Testing the cooling fan on the HPU-40 (Hardware Processing Unit) involves several steps, which may vary slightly depending on the specific model and manufacturer. Here's a general guide to help you test the cooling fan:\n\n1. Safety Precautions:\n   - Ensure the device is powered off and unplugged from any power source.\n   - Disconnect the device from any network connections.\n   - Wear appropriate personal protective equipment (PPE), such as gloves and safety glasses.\n\n2. Access the Cooling Fan:\n   - Locate the cooling fan on the HPU-40. It may be on the back, side, or top of"
+  },
+  "adapter": {
+    "format_adherence": 1.0,
+    "mean_similarity": 0.9863765016198158,
+    "per_example": [
+      {
+        "format_ok": true,
+        "similarity": 0.9436
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9982
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9997
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9294
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9667
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9778
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9978
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9987
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9985
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9976
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9993
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9971
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9813
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9971
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9996
+      },
+      {
+        "format_ok": true,
+        "similarity": 0.9996
+      }
+    ],
+    "foundry_correct": 16,
+    "foundry_total": 16,
+    "generation_seconds": 42.4,
+    "sample_output": "TASK: Test the cooling fan\nLEVEL: Field\nSTEPS:\n1. Relieve system pressure and allow the unit to cool.\n2. Operate the cooling fan and observe its performance.\n3. Record the cooling fan readings and compare them with the limits.\n4. Verify operation and record the action on the equipment log.\nREFERENCE: WP 9212 00"
+  }
+}

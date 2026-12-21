@@ -90,7 +90,14 @@ Adds: python-pptx
 pip install -e ".[enhanced]"
 ```
 
-Adds: docling >= 2.0.0
+Adds: docling >= 2.64 (validated through 2.159).
+
+> **Upgrading Docling in place:** from 2.1xx the `docling` distribution is a
+> thin meta-package over `docling-slim`, and both write into the same
+> `docling/` directory. `pip install -U docling` over an older install can
+> leave `import docling.document_converter` failing (the old uninstall removes
+> files the new slim package just wrote). Fix:
+> `pip install --force-reinstall --no-deps docling-slim==<version>`.
 
 ### AI extraction (optional, Tier 3)
 
@@ -190,7 +197,13 @@ flip the backend via environment variables — no code changes required.
 
 ### Install the model extras
 
+Install the CUDA build of torch **first**; pip's default wheel on Windows is
+CPU-only and the extras would otherwise pull it in. For an RTX 50-series
+(Blackwell, sm_120) use the cu128 index or newer:
+
 ```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+
 # Real inference (HF transformers + peft); bf16 by default
 pip install -e ".[inference]"
 
@@ -207,6 +220,20 @@ Verify the GPU stack:
 ```bash
 python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
+
+**Validated matrix (2026-12-21, Windows 11, RTX 5080 16 GB):** torch 2.7.0+cu128,
+transformers 5.27, peft 0.22, trl 1.20, accelerate 1.16, datasets 5.2,
+sentence-transformers 6.3, docling 2.159. `pyproject.toml` pins the extras to
+these ranges. The two validation scripts that must stay green after any
+upgrade are `scripts/eval_retrieval.py` (retrieval quality on a real PDF) and
+`scripts/validate_lora.py` (real LoRA train + base-vs-adapter comparison).
+
+> **transformers 5 on Windows:** `from_pretrained` enables Hugging Face Hub
+> kernels by default, and the kernels it fetches (e.g. liger) import `triton`,
+> which has no official Windows wheel. Kiln passes `use_kernels=False` at its
+> model load sites (inference and LoRA training). Set `KILN_HUB_KERNELS=1` to
+> opt back in on Linux with triton installed; transformers' own
+> `USE_HUB_KERNELS=NO` environment variable is an equivalent global switch.
 
 ### Enable real inference
 

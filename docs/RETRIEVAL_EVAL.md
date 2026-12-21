@@ -58,6 +58,30 @@ Reading the table:
 Full per-question outcomes for this run:
 `quarry/eval/results/retrieval-MIL-STD-40051-2D_Change_1-20261221-143503.json`.
 
+### 2026-12-21 — same document after Docling 2.64 → 2.159.1 and TOC-chunk dropping (T-065/T-066)
+
+2,477 chunks (32 fewer: dropped table-of-contents chunks plus small
+extraction differences). Same embeddings and reranker.
+
+| mode | hit@1 | hit@5 | MRR | ms/query |
+|---|---|---|---|---|
+| dense | 0.648 | 0.843 | 0.716 | 7 |
+| hybrid (default) | 0.722 | 0.889 | 0.779 | 20 |
+| hybrid + reranker (opt-in) | 0.768 | 0.935 | 0.835 | 159 |
+
+Quality is unchanged within noise (one question moved either way per mode),
+which is the point of re-running: the Docling upgrade is safe to keep. The
+reranker's per-query cost dropped from 1,120 ms to 159 ms because this run
+had the GPU to itself (the first run shared it with Docling's models).
+
+Full per-question outcomes:
+`quarry/eval/results/retrieval-MIL-STD-40051-2D_Change_1-20261221-152646.json`.
+
+A further run after upgrading sentence-transformers 5.1 → 6.3 (same cached
+chunks and vectors; the reranker now runs through the new `CrossEncoder`)
+reproduced the hybrid and hybrid+reranker rows exactly, so that upgrade is
+also kept.
+
 ## What to re-measure
 
 Any change to these should re-run the evaluation and append a dated row:

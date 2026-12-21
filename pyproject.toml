@@ -37,8 +37,8 @@ dependencies = [
     # NLP & Tokenization
     "tiktoken>=0.5.0",
 
-    # Embeddings & Search
-    "sentence-transformers>=2.2.0",
+    # Embeddings & Search (bi-encoder index + optional CrossEncoder reranker)
+    "sentence-transformers>=6.3,<7",
     "numpy>=1.24.0",
 
     # ML Classification (Tier 1)
@@ -64,9 +64,11 @@ ocr = [
 pptx = [
     "python-pptx>=0.6.21",
 ]
-# Tier 2: Enhanced extraction with Docling (IBM)
+# Tier 2: Enhanced extraction with Docling (IBM). Validated on 2.159.1 against
+# the MIL-STD retrieval golden set (docs/RETRIEVAL_EVAL.md); re-run that
+# evaluation before moving the floor (chunk boundaries shift across releases).
 enhanced = [
-    "docling>=2.0.0",
+    "docling>=2.159,<3",
 ]
 # Tier 3: AI-powered extraction with LayoutParser
 ai = [
@@ -80,20 +82,28 @@ all-extractors = [
     "layoutparser>=0.3.4",
 ]
 # Foundry/Hearth: real model inference (transformers + peft). bf16 by default.
+# torch is listed so the extra is self-describing, but install the CUDA build
+# first from the PyTorch index (see docs/INSTALLATION.md); pip's default wheel
+# is CPU-only on Windows. Validated matrix (2026-12-21, RTX 5080): torch 2.7.0+cu128,
+# transformers 5.27, peft 0.22, trl 1.20, accelerate 1.16, datasets 5.2,
+# sentence-transformers 6.3, docling 2.159 (see docs/INSTALLATION.md and the two
+# validation scripts: scripts/eval_retrieval.py, scripts/validate_lora.py).
 inference = [
-    "transformers>=4.56",
-    "accelerate>=1.0",
-    "peft>=0.13",
+    "torch>=2.7",
+    "transformers>=5.27,<6",
+    "accelerate>=1.16",
+    "peft>=0.22,<1",
     "safetensors>=0.4",
     "sentencepiece>=0.2",
     "einops>=0.8",
 ]
 # Foundry: real LoRA fine-tuning (peft + trl + datasets).
 training = [
-    "peft>=0.13",
-    "trl>=0.19,<0.20",
-    "datasets>=3.0",
-    "accelerate>=1.0",
+    "torch>=2.7",
+    "peft>=0.22,<1",
+    "trl>=1.20,<2",
+    "datasets>=5.2",
+    "accelerate>=1.16",
 ]
 # Optional 4-bit quantization. Opt-in via KILN_LOAD_4BIT=1.
 # May be unavailable on some platforms (e.g. Blackwell/sm_120 + Windows); bf16 is the default.

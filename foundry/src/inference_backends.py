@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from foundry.src import backend_config
+
 
 class TransformersInference:
     """Generate text with a HuggingFace causal LM and an optional LoRA adapter.
@@ -81,6 +83,7 @@ class TransformersInference:
             model_kwargs["dtype"] = torch_dtype
 
         self._tokenizer = AutoTokenizer.from_pretrained(base_model)
+        model_kwargs.update(backend_config.hub_kernels_kwargs())
         model = AutoModelForCausalLM.from_pretrained(base_model, **model_kwargs)
 
         if adapter_path:

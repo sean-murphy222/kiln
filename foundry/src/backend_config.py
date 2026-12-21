@@ -31,6 +31,7 @@ Environment variables:
 from __future__ import annotations
 
 import os
+from typing import Any
 
 # --- Environment variable names (exported so tests can clear them) ----------
 KILN_INFERENCE_BACKEND = "KILN_INFERENCE_BACKEND"
@@ -58,6 +59,35 @@ ENV_VARS = (
 # --- Defaults (keep the mock / dry-run path active) -------------------------
 DEFAULT_INFERENCE_BACKEND = "mock"
 DEFAULT_TRAINING_BACKEND = "dryrun"
+
+
+def transformers_major() -> int | None:
+    """Installed transformers major version, or None if not installed."""
+    try:
+        from importlib import metadata
+
+        return int(metadata.version("transformers").split(".")[0])
+    except Exception:  # not installed or unparsable
+        return None
+
+
+def hub_kernels_kwargs() -> dict[str, Any]:
+    """Extra ``from_pretrained`` kwargs that keep Hugging Face Hub kernels off.
+
+    transformers 5 enables Hub kernels by default; the ones it fetches (e.g.
+    liger) import ``triton``, which has no official Windows wheel, so a plain
+    model load crashes on the target laptops. Passing ``use_kernels=False`` is
+    the supported opt-out. transformers 4 does not know the keyword, so nothing
+    is added there. Set ``KILN_HUB_KERNELS=1`` to opt back in (Linux + triton).
+    """
+    if _bool("KILN_HUB_KERNELS"):
+        return {}
+    major = transformers_major()
+    if major is not None and major >= 5:
+        return {"use_kernels": False}
+    return {}
+
+
 DEFAULT_DTYPE = "bfloat16"
 DEFAULT_MAX_NEW_TOKENS = 512
 
