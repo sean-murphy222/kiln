@@ -19,8 +19,12 @@ import numpy as np
 
 from chonk.core.document import ChonkDocument, ChonkProject, Chunk, TestQuery, TestSuite
 from chonk.testing.embedder import Embedder
+from chonk.testing.lexical import BM25Index, reciprocal_rank_fusion
+from chonk.testing.reranker import DEFAULT_RERANK_MODEL, CrossEncoderReranker, Reranker
 
 logger = logging.getLogger(__name__)
+
+SEARCH_MODES = ("dense", "hybrid")
 
 
 def embedding_text(chunk: Chunk) -> str:
@@ -142,6 +146,13 @@ class RetrievalTester:
         self,
         model_name: str = "all-MiniLM-L6-v2",
         batch_size: int | None = None,
+        *,
+        search_mode: str = "dense",
+        rerank: bool = False,
+        reranker: Reranker | None = None,
+        rerank_model: str = DEFAULT_RERANK_MODEL,
+        rrf_k: int = 60,
+        candidate_multiplier: int = 4,
     ) -> None:
         """
         Initialize retrieval tester.
@@ -149,13 +160,35 @@ class RetrievalTester:
         Args:
             model_name: Embedding model to use for testing
             batch_size: Encoder batch size; ``None`` uses the model's default.
+            search_mode: ``"dense"`` (cosine only) or ``"hybrid"`` (BM25 + dense
+                fused with reciprocal rank fusion).
+            rerank: Rescore the fused candidate pool with a cross-encoder.
+            reranker: Reranker to use; defaults to a lazily-loaded
+                ``CrossEncoderReranker(rerank_model)`` when ``rerank`` is set.
+            rerank_model: Model id for the default reranker.
+            rrf_k: Reciprocal-rank-fusion constant.
+            candidate_multiplier: Candidate pool size for reranking, as a multiple
+                of ``top_k``.
+
+        Raises:
+            ValueError: If ``search_mode`` is not recognized.
         """
+        if search_mode not in SEARCH_MODES:
+            raise ValueError(f"search_mode must be one of {SEARCH_MODES}, got {search_mode!r}")
         self.embedder = Embedder(model_name)
         self.batch_size = batch_size
+        self.search_mode = search_mode
+        self.rerank = rerank
+        self.rrf_k = rrf_k
+        self.candidate_multiplier = max(1, candidate_multiplier)
+        if reranker is None and rerank:
+            reranker = CrossEncoderReranker(rerank_model)
+        self.reranker: Reranker | None = reranker
         self._chunk_embeddings: np.ndarray | None = None
         self._chunks: list[Chunk] = []
         self._chunk_to_doc: dict[str, tuple[str, str]] = {}  # chunk_id -> (doc_id, doc_name)
         self._is_indexed = False
+        self._bm25: BM25Index | None = None
         # Embedding-text hash -> vector. Lets re-indexing after a merge/split or a
         # server restart (via save_index/load_index) embed only what changed.
         self._vector_cache: dict[str, np.ndarray] = {}
@@ -260,6 +293,8 @@ class RetrievalTester:
         """
         texts = [embedding_text(c) for c in chunks]
         keys = [_text_key(t) for t in texts]
+        # Lexical index over the same text the vectors see (cheap to rebuild).
+        self._bm25 = BM25Index().fit(texts) if self.search_mode == "hybrid" else None
 
         pending: dict[str, str] = {}
         for key, text in zip(keys, texts):
@@ -373,37 +408,34 @@ class RetrievalTester:
         if len(self._chunks) == 0:
             return []
 
-        # Embed query
-        query_embedding = self.embedder.embed(query)
-
-        # Filter by document if specified
+        # Restrict to the requested documents (positions into the full index).
         if document_ids:
-            mask = np.array(
-                [self._chunk_to_doc.get(c.id, ("", ""))[0] in document_ids for c in self._chunks]
+            allowed = set(document_ids)
+            positions = np.array(
+                [
+                    i
+                    for i, c in enumerate(self._chunks)
+                    if self._chunk_to_doc.get(c.id, ("", ""))[0] in allowed
+                ],
+                dtype=int,
             )
-            if not mask.any():
+            if positions.size == 0:
                 return []
-            embeddings = self._chunk_embeddings[mask]
-            chunks = [c for c, m in zip(self._chunks, mask) if m]
         else:
-            embeddings = self._chunk_embeddings
-            chunks = self._chunks
+            positions = np.arange(len(self._chunks))
 
-        # Compute cosine similarity
-        similarities = self._cosine_similarity(query_embedding, embeddings)
+        chunks = [self._chunks[i] for i in positions]
+        scores = self._first_stage_scores(query, positions)
+        order, final_scores = self._rank_candidates(query, chunks, scores, top_k)
 
-        # Get top k indices
-        top_indices = np.argsort(similarities)[::-1][:top_k]
-
-        # Build results
         results = []
-        for rank, idx in enumerate(top_indices):
+        for rank, (idx, score) in enumerate(zip(order, final_scores)):
             chunk = chunks[idx]
             doc_id, doc_name = self._chunk_to_doc.get(chunk.id, (None, None))
             results.append(
                 SearchResult(
                     chunk=chunk,
-                    score=float(similarities[idx]),
+                    score=float(score),
                     rank=rank + 1,
                     document_id=doc_id,
                     document_name=doc_name,
@@ -411,6 +443,61 @@ class RetrievalTester:
             )
 
         return results
+
+    def _first_stage_scores(self, query: str, positions: np.ndarray) -> np.ndarray:
+        """Dense cosine scores, fused with BM25 in hybrid mode.
+
+        Args:
+            query: Query text.
+            positions: Indices into the full index to score.
+
+        Returns:
+            One score per position. Dense mode: raw cosine. Hybrid mode:
+            reciprocal-rank-fused score in ``[0, 1]``.
+        """
+        query_embedding = self.embedder.embed(query)
+        dense = self._cosine_similarity(query_embedding, self._chunk_embeddings[positions])
+        if self.search_mode == "hybrid" and self._bm25 is not None:
+            lexical = self._bm25.scores(query)[positions]
+            # Cosine lies in [-1, 1]; shift so every chunk is ranked by the dense
+            # list (RRF treats non-positive scores as "absent").
+            return reciprocal_rank_fusion([dense + 1.0, lexical], k=self.rrf_k)
+        return np.asarray(dense, dtype=np.float64)
+
+    def _rank_candidates(
+        self,
+        query: str,
+        chunks: list[Chunk],
+        scores: np.ndarray,
+        top_k: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Order candidates, rescoring a wider pool with the reranker if enabled.
+
+        Args:
+            query: Query text.
+            chunks: Candidate chunks aligned with ``scores``.
+            scores: First-stage scores.
+            top_k: Number of results wanted.
+
+        Returns:
+            ``(order, scores)`` for the final top-k, where ``order`` indexes
+            ``chunks``.
+        """
+        use_reranker = self.rerank and self.reranker is not None
+        pool = max(top_k * self.candidate_multiplier, top_k) if use_reranker else top_k
+        order = np.argsort(-scores, kind="stable")[:pool]
+        ordered_scores = scores[order]
+
+        if use_reranker and order.size > 1:
+            texts = [embedding_text(chunks[i]) for i in order]
+            reranked = self.reranker.score(query, texts)  # type: ignore[union-attr]
+            if reranked is not None and len(reranked) == order.size:
+                reranked = np.asarray(reranked, dtype=np.float64)
+                resort = np.argsort(-reranked, kind="stable")
+                order = order[resort]
+                ordered_scores = reranked[resort]
+
+        return order[:top_k], ordered_scores[:top_k]
 
     def run_test(
         self,
@@ -621,4 +708,5 @@ class RetrievalTester:
         self._chunk_embeddings = None
         self._chunks = []
         self._chunk_to_doc = {}
+        self._bm25 = None
         self._is_indexed = False

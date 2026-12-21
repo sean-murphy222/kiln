@@ -83,6 +83,11 @@ _state: dict[str, Any] = {
         "default_overlap_tokens": 50,
         "embedding_model": "all-MiniLM-L6-v2",
         "embedding_batch_size": 32,
+        # Retrieval: BM25 + dense fused with RRF by default (no extra downloads);
+        # cross-encoder reranking is opt-in because it fetches a ~600MB model.
+        "search_mode": "hybrid",
+        "rerank_enabled": False,
+        "rerank_model": "ibm-granite/granite-embedding-reranker-english-r2",
         "theme": "dark",
         "show_quality_warnings": True,
         "auto_save": True,
@@ -970,15 +975,30 @@ async def get_settings() -> dict[str, Any]:
 async def save_settings(settings: dict[str, Any]) -> dict[str, Any]:
     """Save application settings.
 
-    Changing ``embedding_model`` rebuilds the live retrieval index with the new
-    model so the setting actually affects search instead of being stored only.
+    Changing any retrieval setting (embedding model, search mode, reranking)
+    rebuilds the live retrieval index so the setting actually affects search
+    instead of being stored only.
     """
-    previous_model = _state["settings"].get("embedding_model")
+    before = _retrieval_settings_snapshot()
     # Update settings, preserving any that weren't sent
     _state["settings"].update(settings)
-    if _state["settings"].get("embedding_model") != previous_model:
+    if _retrieval_settings_snapshot() != before:
         _rebuild_retrieval_index()
     return {"saved": True}
+
+
+_RETRIEVAL_SETTING_KEYS = (
+    "embedding_model",
+    "embedding_batch_size",
+    "search_mode",
+    "rerank_enabled",
+    "rerank_model",
+)
+
+
+def _retrieval_settings_snapshot() -> tuple[Any, ...]:
+    """Values of the settings that change how the retrieval index behaves."""
+    return tuple(_state["settings"].get(key) for key in _RETRIEVAL_SETTING_KEYS)
 
 
 # ============================================================================
@@ -1654,12 +1674,17 @@ def _index_sidecar_path() -> Path:
 
 
 def _new_tester() -> RetrievalTester:
-    """Build a retrieval tester from the current embedding settings."""
+    """Build a retrieval tester from the current retrieval settings."""
     settings = _state["settings"]
-    return RetrievalTester(
-        model_name=settings.get("embedding_model") or "all-MiniLM-L6-v2",
-        batch_size=settings.get("embedding_batch_size"),
-    )
+    kwargs: dict[str, Any] = {
+        "model_name": settings.get("embedding_model") or "all-MiniLM-L6-v2",
+        "batch_size": settings.get("embedding_batch_size"),
+        "search_mode": settings.get("search_mode") or "hybrid",
+        "rerank": bool(settings.get("rerank_enabled", False)),
+    }
+    if settings.get("rerank_model"):
+        kwargs["rerank_model"] = settings["rerank_model"]
+    return RetrievalTester(**kwargs)
 
 
 def _rebuild_retrieval_index() -> None:
