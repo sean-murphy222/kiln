@@ -7,14 +7,48 @@ queries against their chunks before committing to an embedding service.
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from chonk.core.document import ChonkDocument, ChonkProject, Chunk, TestQuery, TestSuite
 from chonk.testing.embedder import Embedder
+
+logger = logging.getLogger(__name__)
+
+
+def embedding_text(chunk: Chunk) -> str:
+    """Return the text that should be embedded for ``chunk``.
+
+    Prefers the heading-contextualized ``system_metadata["embed_text"]`` that
+    the Docling chunker computes; otherwise prefixes the chunk body with its
+    hierarchy path so section context still reaches the vector. Falls back to
+    the bare content.
+
+    Args:
+        chunk: Chunk to derive embedding text for.
+
+    Returns:
+        Text to embed.
+    """
+    meta = chunk.system_metadata if isinstance(chunk.system_metadata, dict) else {}
+    precomputed = meta.get("embed_text")
+    if isinstance(precomputed, str) and precomputed.strip():
+        return precomputed
+    if chunk.hierarchy_path:
+        return f"{chunk.hierarchy_path}\n{chunk.content}"
+    return chunk.content
+
+
+def _text_key(text: str) -> str:
+    """Stable cache key for an embedding text."""
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -107,18 +141,24 @@ class RetrievalTester:
     def __init__(
         self,
         model_name: str = "all-MiniLM-L6-v2",
+        batch_size: int | None = None,
     ) -> None:
         """
         Initialize retrieval tester.
 
         Args:
             model_name: Embedding model to use for testing
+            batch_size: Encoder batch size; ``None`` uses the model's default.
         """
         self.embedder = Embedder(model_name)
+        self.batch_size = batch_size
         self._chunk_embeddings: np.ndarray | None = None
         self._chunks: list[Chunk] = []
         self._chunk_to_doc: dict[str, tuple[str, str]] = {}  # chunk_id -> (doc_id, doc_name)
         self._is_indexed = False
+        # Embedding-text hash -> vector. Lets re-indexing after a merge/split or a
+        # server restart (via save_index/load_index) embed only what changed.
+        self._vector_cache: dict[str, np.ndarray] = {}
 
     @property
     def is_indexed(self) -> bool:
@@ -167,9 +207,7 @@ class RetrievalTester:
             self._is_indexed = True
             return 0
 
-        # Embed all chunks
-        texts = [c.content for c in self._chunks]
-        self._chunk_embeddings = self.embedder.embed_many(texts, show_progress=True)
+        self._chunk_embeddings = self._embed_chunks(self._chunks)
         self._is_indexed = True
 
         return len(self._chunks)
@@ -202,11 +240,103 @@ class RetrievalTester:
             self._is_indexed = True
             return 0
 
-        texts = [c.content for c in self._chunks]
-        self._chunk_embeddings = self.embedder.embed_many(texts, show_progress=True)
+        self._chunk_embeddings = self._embed_chunks(self._chunks)
         self._is_indexed = True
 
         return len(self._chunks)
+
+    def _embed_chunks(self, chunks: list[Chunk]) -> np.ndarray:
+        """Embed ``chunks`` (contextualized text), reusing cached vectors.
+
+        Only texts whose hash is not already cached are sent to the embedder.
+        Afterwards the cache is pruned to exactly the texts the index holds, so
+        it never grows beyond the current corpus.
+
+        Args:
+            chunks: Chunks to embed, in index order.
+
+        Returns:
+            Matrix of shape ``(len(chunks), dimensions)``.
+        """
+        texts = [embedding_text(c) for c in chunks]
+        keys = [_text_key(t) for t in texts]
+
+        pending: dict[str, str] = {}
+        for key, text in zip(keys, texts):
+            if key not in self._vector_cache and key not in pending:
+                pending[key] = text
+
+        if pending:
+            kwargs: dict[str, Any] = {"show_progress": True}
+            if self.batch_size is not None:
+                kwargs["batch_size"] = self.batch_size
+            vectors = np.asarray(self.embedder.embed_many(list(pending.values()), **kwargs))
+            if vectors.ndim == 1:
+                vectors = vectors.reshape(1, -1)
+            for key, vec in zip(pending.keys(), vectors):
+                self._vector_cache[key] = np.asarray(vec, dtype=np.float32)
+
+        self._vector_cache = {k: self._vector_cache[k] for k in dict.fromkeys(keys)}
+        return np.stack([self._vector_cache[k] for k in keys])
+
+    def save_index(self, path: Path | str) -> Path | None:
+        """Persist cached embedding vectors to an ``.npz`` file.
+
+        The file records the embedding model name so a later ``load_index`` can
+        refuse vectors produced by a different model.
+
+        Args:
+            path: Destination file path.
+
+        Returns:
+            The written path, or ``None`` when there is nothing to save.
+        """
+        if not self._vector_cache:
+            return None
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        keys = list(self._vector_cache.keys())
+        vectors = np.stack([self._vector_cache[k] for k in keys])
+        tmp = target.with_name(target.name + ".tmp")
+        with open(tmp, "wb") as fh:
+            np.savez(
+                fh,
+                model=np.array(self.embedder.model_name),
+                keys=np.array(keys),
+                vectors=vectors,
+            )
+        os.replace(tmp, target)
+        return target
+
+    def load_index(self, path: Path | str) -> int:
+        """Load cached vectors written by :meth:`save_index`.
+
+        Silently ignores a missing, unreadable, or foreign-model file; the next
+        index call then simply embeds everything.
+
+        Args:
+            path: File previously written by ``save_index``.
+
+        Returns:
+            Number of cached vectors loaded (0 when nothing was usable).
+        """
+        source = Path(path)
+        if not source.exists():
+            return 0
+        try:
+            with np.load(source, allow_pickle=False) as data:
+                model = str(data["model"])
+                keys = data["keys"]
+                vectors = data["vectors"]
+        except Exception:
+            logger.warning("Ignoring unreadable retrieval index cache at %s", source)
+            return 0
+        if model != self.embedder.model_name or len(keys) != len(vectors):
+            return 0
+        self._vector_cache = {
+            str(key): np.asarray(vec, dtype=np.float32) for key, vec in zip(keys, vectors)
+        }
+        return len(self._vector_cache)
 
     def index_project(self, project: ChonkProject) -> int:
         """

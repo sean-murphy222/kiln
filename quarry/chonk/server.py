@@ -202,7 +202,7 @@ async def create_project(request: ProjectCreateRequest) -> dict[str, Any]:
         project.settings.output_directory = Path(request.output_directory)
 
     _state["project"] = project
-    _state["tester"] = RetrievalTester()
+    _state["tester"] = _new_tester()
     _autosave_project()
 
     return {
@@ -218,7 +218,7 @@ async def open_project(path: str) -> dict[str, Any]:
     try:
         project = ChonkProject.load(Path(path))
         _state["project"] = project
-        _state["tester"] = RetrievalTester()
+        _state["tester"] = _new_tester()
 
         # Re-index chunks if there are documents
         if project.documents:
@@ -953,9 +953,16 @@ async def get_settings() -> dict[str, Any]:
 
 @router.post("/api/settings")
 async def save_settings(settings: dict[str, Any]) -> dict[str, Any]:
-    """Save application settings."""
+    """Save application settings.
+
+    Changing ``embedding_model`` rebuilds the live retrieval index with the new
+    model so the setting actually affects search instead of being stored only.
+    """
+    previous_model = _state["settings"].get("embedding_model")
     # Update settings, preserving any that weren't sent
     _state["settings"].update(settings)
+    if _state["settings"].get("embedding_model") != previous_model:
+        _rebuild_retrieval_index()
     return {"saved": True}
 
 
@@ -1218,7 +1225,7 @@ async def test_query(request: StrategyTestRequest) -> dict[str, Any]:
 
         # Search using a LOCAL tester so per-strategy preview chunks don't
         # overwrite the project's shared retrieval index.
-        tester = RetrievalTester()
+        tester = _new_tester()
         tester.index_chunks(all_chunks)
         results = tester.search(request.query, top_k=3)
 
@@ -1626,8 +1633,39 @@ _AUTOSAVE_PATH = Path(
 )
 
 
+def _index_sidecar_path() -> Path:
+    """Path of the embedding-vector cache stored beside the autosave file."""
+    return _AUTOSAVE_PATH.with_name(_AUTOSAVE_PATH.name + ".index.npz")
+
+
+def _new_tester() -> RetrievalTester:
+    """Build a retrieval tester from the current embedding settings."""
+    settings = _state["settings"]
+    return RetrievalTester(
+        model_name=settings.get("embedding_model") or "all-MiniLM-L6-v2",
+        batch_size=settings.get("embedding_batch_size"),
+    )
+
+
+def _rebuild_retrieval_index() -> None:
+    """Replace the live tester (e.g. after an embedding-model change) and re-index."""
+    tester = _new_tester()
+    _state["tester"] = tester
+    project = _state.get("project")
+    if project is not None and project.documents:
+        try:
+            tester.index_documents(project.documents)
+        except Exception:
+            logger.exception("Re-index after embedding model change failed")
+    _autosave_project()
+
+
 def _autosave_project() -> None:
-    """Best-effort persist the current project (never breaks a request)."""
+    """Best-effort persist the current project (never breaks a request).
+
+    Also writes the embedding-vector cache beside the project file so the next
+    start restores the index without re-embedding unchanged chunks.
+    """
     project = _state.get("project")
     if project is None:
         return
@@ -1638,10 +1676,20 @@ def _autosave_project() -> None:
         project.project_path = original_path  # don't hijack an explicit save path
     except Exception:
         logger.exception("Quarry autosave failed")
+    tester = _state.get("tester")
+    if tester is not None and hasattr(tester, "save_index"):
+        try:
+            tester.save_index(_index_sidecar_path())
+        except Exception:
+            logger.exception("Quarry index cache save failed")
 
 
 def _autoload_project() -> ChonkProject | None:
-    """Load + re-index the autosaved project, if any."""
+    """Load + re-index the autosaved project, if any.
+
+    Vectors cached by the previous run are reused when the embedding model
+    matches, so only new or edited chunks are embedded.
+    """
     if not _AUTOSAVE_PATH.exists():
         return None
     try:
@@ -1650,11 +1698,16 @@ def _autoload_project() -> ChonkProject | None:
         logger.exception("Quarry autoload failed")
         return None
     _state["project"] = project
-    tester = RetrievalTester()
+    tester = _new_tester()
     _state["tester"] = tester
     if project.documents:
         try:
+            reused = 0
+            if hasattr(tester, "load_index"):
+                reused = tester.load_index(_index_sidecar_path())
             tester.index_documents(project.documents)
+            if reused:
+                logger.info("Restored %d cached chunk embeddings", reused)
         except Exception:
             logger.exception("Re-index after autoload failed")
     logger.info(
@@ -1682,7 +1735,7 @@ def _get_retrieval_tester() -> RetrievalTester:
     """Get the retrieval tester or create one if needed."""
     tester = _state.get("tester")
     if tester is None:
-        tester = RetrievalTester()
+        tester = _new_tester()
         _state["tester"] = tester
     return tester
 

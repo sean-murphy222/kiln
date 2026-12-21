@@ -178,13 +178,19 @@ class Embedder:
         else:
             return self.model.encode(text, convert_to_numpy=True)
 
-    def embed_many(self, texts: list[str], show_progress: bool = False) -> np.ndarray:
+    def embed_many(
+        self,
+        texts: list[str],
+        show_progress: bool = False,
+        batch_size: int | None = None,
+    ) -> np.ndarray:
         """
         Embed multiple texts.
 
         Args:
             texts: List of texts to embed
             show_progress: Whether to show progress bar
+            batch_size: Encoder batch size; ``None`` uses the model's default.
 
         Returns:
             Array of embedding vectors (shape: [n_texts, dimensions])
@@ -194,12 +200,14 @@ class Embedder:
 
         if self._is_openai:
             return self._embed_openai(texts)
-        else:
-            return self.model.encode(
-                texts,
-                convert_to_numpy=True,
-                show_progress_bar=show_progress,
-            )
+
+        encode_kwargs: dict[str, Any] = {
+            "convert_to_numpy": True,
+            "show_progress_bar": show_progress,
+        }
+        if batch_size is not None and batch_size > 0:
+            encode_kwargs["batch_size"] = batch_size
+        return self.model.encode(texts, **encode_kwargs)
 
     def _embed_openai(self, texts: list[str]) -> np.ndarray:
         """Embed texts using OpenAI API."""
