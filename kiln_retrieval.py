@@ -17,6 +17,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from hearth.src.inference import (
+    DocumentBrowser,
+    DocumentDetail,
+    DocumentSummary,
+    InferenceError,
+)
+
 DEFAULT_TOP_K = 5
 
 
@@ -33,13 +40,19 @@ class RealQuarryRetrievalAdapter:
     def __init__(self, top_k: int = DEFAULT_TOP_K) -> None:
         self.top_k = top_k
 
-    def retrieve(self, query: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def retrieve(
+        self,
+        query: str,
+        filters: dict[str, Any] | None = None,
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieve relevant chunks from the live Quarry index.
 
         Args:
             query: The search query text.
             filters: Optional filters; an optional ``document_ids`` list restricts
                 the search to specific documents.
+            top_k: Per-request result limit; ``None`` uses the adapter default.
 
         Returns:
             A list of chunk dicts (``text``/``score``/``metadata``), or an empty
@@ -52,7 +65,8 @@ class RealQuarryRetrievalAdapter:
             return []
 
         document_ids = filters.get("document_ids") if filters else None
-        results = tester.search(query, top_k=self.top_k, document_ids=document_ids)
+        limit = top_k if top_k and top_k > 0 else self.top_k
+        results = tester.search(query, top_k=limit, document_ids=document_ids)
         return [self._to_chunk_dict(result) for result in results]
 
     @staticmethod
@@ -78,6 +92,96 @@ class RealQuarryRetrievalAdapter:
                 "page": _first_page(chunk),
             },
         }
+
+
+class LiveQuarryDocumentBrowser(DocumentBrowser):
+    """Hearth document browser backed by Quarry's live project.
+
+    Reads the project on every call (restoring the autosave after a restart),
+    so Hearth's document endpoints always reflect what Quarry has ingested
+    instead of the empty list the MVP shipped with.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(documents=None)
+
+    @staticmethod
+    def _quarry_documents() -> list[Any]:
+        """Return Quarry's current documents (empty when no project is loaded)."""
+        from chonk.server import get_active_project
+
+        project = get_active_project()
+        return list(project.documents) if project is not None else []
+
+    def list_documents(self) -> list[DocumentSummary]:
+        """Return a summary for every document in the live Quarry project."""
+        return [_summary_of(doc) for doc in self._quarry_documents()]
+
+    def get_document(self, document_id: str) -> DocumentDetail:
+        """Return a document with its chunks, sections, and pages.
+
+        Raises:
+            InferenceError: If no such document exists in the live project.
+        """
+        doc = next((d for d in self._quarry_documents() if d.id == document_id), None)
+        if doc is None:
+            raise InferenceError(f"Document '{document_id}' not found")
+        chunks = [
+            {
+                "chunk_id": chunk.id,
+                "text": chunk.content,
+                "section": _section_of(chunk),
+                "page": _first_page(chunk),
+                "token_count": getattr(chunk, "token_count", None),
+            }
+            for chunk in doc.chunks
+        ]
+        return DocumentDetail(
+            document_id=doc.id,
+            title=_title_of(doc),
+            document_type=doc.source_type,
+            chunks=chunks,
+            metadata={
+                "chunk_count": len(doc.chunks),
+                "page_count": _page_count_of(doc),
+                "source_path": str(doc.source_path),
+            },
+        )
+
+    def search_documents(self, query: str, limit: int = 10) -> list[DocumentSummary]:
+        """Case-insensitive title substring search over the live project."""
+        needle = query.lower()
+        matches = [s for s in self.list_documents() if needle in s.title.lower()]
+        return matches[:limit]
+
+
+def _title_of(doc: Any) -> str:
+    """Document title from metadata, else the source filename."""
+    meta = getattr(doc, "metadata", None)
+    title = getattr(meta, "title", None)
+    if isinstance(title, str) and title.strip():
+        return title.strip()
+    source = getattr(doc, "source_path", None)
+    name = getattr(source, "name", None)
+    return name or str(source or doc.id)
+
+
+def _page_count_of(doc: Any) -> int | None:
+    """Page count from metadata, or None when unknown/zero."""
+    meta = getattr(doc, "metadata", None)
+    count = getattr(meta, "page_count", 0) or 0
+    return int(count) if count > 0 else None
+
+
+def _summary_of(doc: Any) -> DocumentSummary:
+    """Build a Hearth ``DocumentSummary`` from a Quarry document."""
+    return DocumentSummary(
+        document_id=doc.id,
+        title=_title_of(doc),
+        document_type=doc.source_type,
+        chunk_count=len(doc.chunks),
+        page_count=_page_count_of(doc),
+    )
 
 
 def _section_of(chunk: Any) -> str:

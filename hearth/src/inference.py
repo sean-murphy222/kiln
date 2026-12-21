@@ -744,8 +744,13 @@ class HearthEngine:
             # subsequent mock/unloaded-slot query.
             backend = self._manager.get_backend(request.slot_id)
             self._pipeline._model = backend if backend is not None else self._default_model
+            history = self._history_for(request.conversation_id)
             start = time.monotonic()
-            rag_response = self._pipeline.query(request.query)
+            rag_response = self._pipeline.query(
+                request.query,
+                max_context_chunks=request.max_context_chunks,
+                history=history,
+            )
             latency_ms = (time.monotonic() - start) * 1000
 
             citations = self._build_citations_for_request(rag_response, request)
@@ -756,7 +761,7 @@ class HearthEngine:
                 answer=rag_response.answer,
                 citations=citations,
                 conversation_id=conversation_id,
-                model_used=rag_response.model_name,
+                model_used=self._describe_model(backend, rag_response.model_name),
                 latency_ms=latency_ms,
                 chunk_count=len(rag_response.context_used),
             )
@@ -942,6 +947,45 @@ class HearthEngine:
         if not request.include_citations:
             return []
         return self._build_citations(rag_response)
+
+    def _history_for(self, conversation_id: str | None) -> list[tuple[str, str]]:
+        """Return prior (user, assistant) turns for a known conversation.
+
+        Args:
+            conversation_id: The conversation to continue, or None.
+
+        Returns:
+            Turns oldest-first, or an empty list for a new/unknown conversation.
+        """
+        if not conversation_id:
+            return []
+        conv = self._conversations.get(conversation_id)
+        if conv is None:
+            return []
+        return [(turn.query, turn.response) for turn in conv.turns]
+
+    @staticmethod
+    def _describe_model(backend: Any, fallback: str) -> str:
+        """Human-readable identity of the model that produced an answer.
+
+        Args:
+            backend: The slot's real backend, or None when the shared default
+                (mock or env-configured) model answered.
+            fallback: The pipeline's model name to use when the backend has no
+                identity of its own.
+
+        Returns:
+            ``"<base model>"``, ``"<base model> + <adapter dir name>"``, or the
+            fallback.
+        """
+        base = getattr(backend, "base_model", None) if backend is not None else None
+        if not isinstance(base, str) or not base:
+            return fallback
+        adapter = getattr(backend, "adapter_path", None)
+        if adapter:
+            adapter_name = str(adapter).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            return f"{base} + {adapter_name}"
+        return base
 
     def _ensure_conversation(self, request: QueryRequest) -> str:
         """Get existing or create new conversation ID.

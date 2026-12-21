@@ -22,10 +22,11 @@ Example::
 
 from __future__ import annotations
 
+import inspect
 import json
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -56,10 +57,13 @@ _DEFAULT_SYSTEM_TEMPLATE = (
     "Answer the question using ONLY the provided context. "
     "If the context does not contain enough information, say so.\n\n"
     "Context:\n{context}\n\n"
+    "{history}"
     "Question: {query}"
 )
 
 _TOKEN_ESTIMATE_DIVISOR = 4  # rough chars-per-token estimate
+_HISTORY_HEADER = "Conversation so far:"
+_HISTORY_ANSWER_MAX_CHARS = 400  # keep prior answers from crowding out context
 
 
 # ===================================================================
@@ -75,8 +79,11 @@ class RAGConfig:
         max_context_chunks: Maximum number of chunks to include in context.
         max_context_tokens: Approximate maximum tokens in the context block.
         citation_format: Citation style, either 'inline' or 'footnote'.
-        system_prompt_template: Template with {context} and {query} placeholders.
+        system_prompt_template: Template with {context}, {query}, and optional
+            {history} placeholders.
         include_metadata: Whether to include metadata in the context block.
+        max_history_turns: How many prior conversation turns to include in the
+            prompt (0 disables history).
     """
 
     max_context_chunks: int = 5
@@ -84,6 +91,7 @@ class RAGConfig:
     citation_format: str = "inline"
     system_prompt_template: str = _DEFAULT_SYSTEM_TEMPLATE
     include_metadata: bool = True
+    max_history_turns: int = 3
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary.
@@ -97,6 +105,7 @@ class RAGConfig:
             "citation_format": self.citation_format,
             "system_prompt_template": self.system_prompt_template,
             "include_metadata": self.include_metadata,
+            "max_history_turns": self.max_history_turns,
         }
 
     @classmethod
@@ -115,6 +124,7 @@ class RAGConfig:
             citation_format=data.get("citation_format", "inline"),
             system_prompt_template=data.get("system_prompt_template", _DEFAULT_SYSTEM_TEMPLATE),
             include_metadata=data.get("include_metadata", True),
+            max_history_turns=data.get("max_history_turns", 3),
         )
 
 
@@ -216,12 +226,20 @@ class RetrievalAdapter(Protocol):
     can be tested with mock data.
     """
 
-    def retrieve(self, query: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def retrieve(
+        self,
+        query: str,
+        filters: dict[str, Any] | None = None,
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieve relevant chunks for a query.
 
         Args:
             query: The search query text.
             filters: Optional metadata filters for pre-filtering.
+            top_k: Maximum chunks to return; ``None`` uses the adapter default.
+                Adapters written before this parameter existed may omit it; the
+                pipeline detects that and falls back to the two-argument call.
 
         Returns:
             List of chunk dicts with 'text', 'metadata', and 'score' keys.
@@ -253,17 +271,24 @@ class MockRetrievalAdapter:
     def __init__(self, chunks: list[dict[str, Any]]) -> None:
         self._chunks = list(chunks)
 
-    def retrieve(self, query: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def retrieve(
+        self,
+        query: str,
+        filters: dict[str, Any] | None = None,
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Return pre-configured chunks regardless of query or filters.
 
         Args:
             query: Ignored for mock.
             filters: Ignored for mock.
+            top_k: When given, return at most this many chunks.
 
         Returns:
             The list of chunks this adapter was initialized with.
         """
-        return list(self._chunks)
+        chunks = list(self._chunks)
+        return chunks[:top_k] if top_k and top_k > 0 else chunks
 
 
 # ===================================================================
@@ -304,18 +329,50 @@ class ContextBuilder:
         limited = chunks[: config.max_context_chunks]
         return self._format_chunks(limited, config)
 
-    def build_prompt(self, query: str, context: str, system_template: str) -> str:
-        """Combine system template, context, and query into a final prompt.
+    def build_prompt(
+        self,
+        query: str,
+        context: str,
+        system_template: str,
+        history_block: str = "",
+    ) -> str:
+        """Combine system template, context, history, and query into a prompt.
 
         Args:
             query: The user question.
             context: The formatted context block.
-            system_template: Template with {context} and {query} placeholders.
+            system_template: Template with {context} and {query} placeholders and
+                an optional {history} placeholder.
+            history_block: Pre-formatted prior-turn block (may be empty). Ignored
+                by templates that have no {history} placeholder.
 
         Returns:
             The assembled prompt string.
         """
-        return system_template.format(context=context, query=query)
+        return system_template.format(context=context, query=query, history=history_block)
+
+    def format_history(self, history: list[tuple[str, str]], max_turns: int) -> str:
+        """Format prior (user, assistant) turns for inclusion in the prompt.
+
+        Keeps only the most recent ``max_turns`` and truncates long answers so
+        history never crowds out retrieved context.
+
+        Args:
+            history: Prior turns, oldest first.
+            max_turns: Maximum turns to include; ``0`` or less yields "".
+
+        Returns:
+            A block ending in a blank line, or "" when there is nothing to show.
+        """
+        if max_turns <= 0 or not history:
+            return ""
+        lines = [_HISTORY_HEADER]
+        for user_text, assistant_text in history[-max_turns:]:
+            answer = assistant_text.strip()
+            if len(answer) > _HISTORY_ANSWER_MAX_CHARS:
+                answer = answer[: _HISTORY_ANSWER_MAX_CHARS - 3] + "..."
+            lines.append(f"User: {user_text.strip()}\nAssistant: {answer}")
+        return "\n".join(lines) + "\n\n"
 
     def extract_citations(self, chunks: list[dict[str, Any]]) -> list[CitationSource]:
         """Extract citation metadata from retrieval chunks.
@@ -468,32 +525,51 @@ class RAGPipeline:
         self._config = config or RAGConfig()
         self._model_name = model_name
         self._context_builder = ContextBuilder()
+        self._retrieval_accepts_top_k = _accepts_top_k(retrieval)
 
     def query(
         self,
         query_text: str,
         filters: dict[str, Any] | None = None,
+        *,
+        max_context_chunks: int | None = None,
+        history: list[tuple[str, str]] | None = None,
     ) -> RAGResponse:
         """Run a single RAG query.
 
         Args:
             query_text: The user question.
             filters: Optional metadata filters for retrieval.
+            max_context_chunks: Per-request override of the configured chunk
+                limit (forwarded to retrieval and applied to context/citations).
+            history: Prior (user, assistant) turns to include in the prompt.
 
         Returns:
             RAGResponse with answer, citations, and timing.
         """
-        chunks, retrieval_ms = self._retrieve_context(query_text, filters)
-        context_texts = [c.get("text", "") for c in chunks]
-        context_str = self._context_builder.build_context(chunks, self._config)
-        prompt = self._build_prompt(query_text, context_str)
+        config = self._config
+        if max_context_chunks is not None:
+            config = replace(config, max_context_chunks=max(1, int(max_context_chunks)))
+
+        chunks, retrieval_ms = self._retrieve_context(
+            query_text, filters, config.max_context_chunks
+        )
+        used_chunks = chunks[: config.max_context_chunks]
+        context_texts = [c.get("text", "") for c in used_chunks]
+        context_str = self._context_builder.build_context(used_chunks, config)
+        history_block = self._context_builder.format_history(
+            history or [], config.max_history_turns
+        )
+        prompt = self._context_builder.build_prompt(
+            query_text, context_str, config.system_prompt_template, history_block
+        )
         answer, generation_ms = self._generate_response(prompt)
-        citations = self._context_builder.extract_citations(chunks)
+        citations = self._context_builder.extract_citations(used_chunks)
 
         return self._build_response(
             query=query_text,
             answer=answer,
-            chunks=chunks,
+            chunks=used_chunks,
             context_texts=context_texts,
             citations=citations,
             retrieval_ms=retrieval_ms,
@@ -524,18 +600,23 @@ class RAGPipeline:
         self,
         query_text: str,
         filters: dict[str, Any] | None,
+        top_k: int,
     ) -> tuple[list[dict[str, Any]], float]:
         """Retrieve relevant chunks and measure time.
 
         Args:
             query_text: The search query.
             filters: Optional metadata filters.
+            top_k: Chunks requested from the adapter (when it supports it).
 
         Returns:
             Tuple of (chunks, elapsed_ms).
         """
         start = time.monotonic()
-        chunks = self._retrieval.retrieve(query_text, filters=filters)
+        if self._retrieval_accepts_top_k:
+            chunks = self._retrieval.retrieve(query_text, filters=filters, top_k=top_k)
+        else:
+            chunks = self._retrieval.retrieve(query_text, filters=filters)
         elapsed_ms = (time.monotonic() - start) * 1000
         return chunks, elapsed_ms
 
@@ -591,20 +672,29 @@ class RAGPipeline:
         Returns:
             Complete RAGResponse.
         """
-        # Limit context_texts to chunks actually used
-        max_chunks = self._config.max_context_chunks
-        used_texts = context_texts[:max_chunks]
-
         return RAGResponse(
             query=query,
             answer=answer,
             citations=citations,
-            context_used=used_texts,
+            context_used=list(context_texts),
             retrieval_time_ms=retrieval_ms,
             generation_time_ms=generation_ms,
             total_time_ms=retrieval_ms + generation_ms,
             model_name=self._model_name,
         )
+
+
+def _accepts_top_k(retrieval: Any) -> bool:
+    """Return True when ``retrieval.retrieve`` takes a ``top_k`` parameter.
+
+    Lets the pipeline forward per-request limits to modern adapters while
+    staying compatible with adapters written against the older two-argument
+    Protocol.
+    """
+    try:
+        return "top_k" in inspect.signature(retrieval.retrieve).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 # ===================================================================
