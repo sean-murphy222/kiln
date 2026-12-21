@@ -686,23 +686,26 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 
 ### Sprint 19: Foundations
 
-- [ ] **T-059** | P1 | 5 pts | Sprint 19
+- [x] **T-059** | P1 | 5 pts | Sprint 19 ✅
   **Title:** Housekeeping, CI pipeline, and Playwright smoke suite
   **Description:** Commit scoped quality-gate hooks; clean untracked debris; add GitHub Actions running pytest + vitest + Playwright; add Playwright smoke tests for the Quarry and Hearth happy paths against a live kiln_server (mock inference).
   **Files:** .claude/hooks/*, .github/workflows/ci.yml, ui/playwright.config.ts, ui/e2e/*.spec.ts
   **Depends On:** None
+  **Completed:** 2026-12-21 | PRs #152 (housekeeping), #153 (style), CI + Playwright PR | 3 smoke tests: ingest in Quarry → cited answer in Hearth
 
-- [ ] **T-060** | P1 | 5 pts | Sprint 19
+- [x] **T-060** | P1 | 5 pts | Sprint 19 ✅
   **Title:** Wire existing retrieval plumbing into the live path
   **Description:** Index the heading-contextualized `embed_text` instead of raw content; persist embedding vectors alongside the autosave so restarts don't re-embed; route the `embedding_model` setting into `RetrievalTester`.
   **Files:** quarry/chonk/testing/searcher.py, quarry/chonk/server.py, quarry/tests/
   **Depends On:** None
+  **Completed:** 2026-12-21 | PR #154 merged | 18 tests, hash-keyed vector cache persisted as `<autosave>.index.npz`
 
-- [ ] **T-061** | P1 | 3 pts | Sprint 19
+- [x] **T-061** | P1 | 3 pts | Sprint 19 ✅
   **Title:** Hearth request fidelity
   **Description:** Honor `max_context_chunks` from the query request; include recent conversation turns in the prompt; connect `DocumentBrowser` to Quarry's live documents; report the real model id in `model_used`.
   **Files:** hearth/src/inference.py, foundry/src/rag_integration.py, kiln_server.py, hearth/tests/
   **Depends On:** None
+  **Completed:** 2026-12-21 | PR #155 merged | 25 tests, `LiveQuarryDocumentBrowser`, history in prompt (last 3 turns)
 
 ### Sprint 20: Retrieval quality
 
@@ -742,7 +745,6 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 
 ## In Progress
 <!-- Tasks currently being worked on -->
-- T-059: Housekeeping, CI, Playwright smoke suite (branch feature/housekeeping-dec-2026)
 
 ## In Review
 <!-- Tasks with implementation done, awaiting security + QA review -->
@@ -804,6 +806,9 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 - T-056: Settings page (PR #34)
 - T-057: Common UI components (PR #34)
 - T-058: Accessibility foundations (PR #34)
+- T-059: Housekeeping, CI pipeline, Playwright smoke suite (PRs #152, #153, CI PR)
+- T-060: Wire dormant retrieval plumbing into the live index (PR #154, 18 tests)
+- T-061: Hearth request fidelity (PR #155, 25 tests)
 
 ## Icebox
 <!-- Unscheduled work: tech debt, nice-to-haves, future ideas -->
