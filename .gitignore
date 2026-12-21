@@ -159,3 +159,6 @@ ui-*.png
 # SAFETY NET (Dec 2026): .env.example currently holds a live-looking API key.
 # Remove this line once the file contains only placeholder values.
 .env.example
+
+# Retrieval eval caches (chunks + vectors for local PDFs; regenerate with scripts/eval_retrieval.py)
+quarry/eval/.cache/
