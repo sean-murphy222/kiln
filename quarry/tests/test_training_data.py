@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import numpy as np
-
 from chonk.tier1.fingerprinter import DocumentFingerprint
-from chonk.tier1.taxonomy import TRAINABLE_TYPES, DocumentType
+from chonk.tier1.taxonomy import TRAINABLE_TYPES
 from chonk.tier1.training_data import TrainingCorpus, generate_training_corpus
 
 
@@ -81,12 +80,8 @@ class TestGenerateTrainingCorpus:
         ]
         for col in ratio_cols:
             values = corpus.feature_matrix[:, col]
-            assert np.all(values >= 0.0), (
-                f"Feature {corpus.feature_names[col]} has negative values"
-            )
-            assert np.all(values <= 1.0), (
-                f"Feature {corpus.feature_names[col]} has values > 1"
-            )
+            assert np.all(values >= 0.0), f"Feature {corpus.feature_names[col]} has negative values"
+            assert np.all(values <= 1.0), f"Feature {corpus.feature_names[col]} has values > 1"
 
     def test_counts_nonnegative(self):
         """Count features are non-negative."""
@@ -98,9 +93,7 @@ class TestGenerateTrainingCorpus:
         ]
         for col in count_cols:
             values = corpus.feature_matrix[:, col]
-            assert np.all(values >= 0.0), (
-                f"Feature {corpus.feature_names[col]} has negative values"
-            )
+            assert np.all(values >= 0.0), f"Feature {corpus.feature_names[col]} has negative values"
 
     def test_reproducible_with_same_seed(self):
         """Same seed produces identical corpus."""

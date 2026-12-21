@@ -576,9 +576,7 @@ class ModelManager:
             )
         except Exception as exc:
             slot.status = ModelStatus.ERROR
-            raise InferenceError(
-                f"Failed to load model for slot '{slot.slot_id}': {exc}"
-            ) from exc
+            raise InferenceError(f"Failed to load model for slot '{slot.slot_id}': {exc}") from exc
         slot.status = ModelStatus.READY
         slot.loaded_at = datetime.now()
         return slot

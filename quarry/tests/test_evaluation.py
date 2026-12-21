@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from chonk.tier1.classifier import DocumentClassifier
 from chonk.tier1.evaluation import (
-    ClassAccuracyResult,
     EvaluationReport,
     evaluate_classifier,
 )
-from chonk.tier1.taxonomy import TRAINABLE_TYPES, DocumentType
+from chonk.tier1.taxonomy import TRAINABLE_TYPES
 from chonk.tier1.training_data import generate_training_corpus
 
 
@@ -30,9 +29,9 @@ class TestEvaluateClassifier:
     def test_meets_baseline_accuracy(self):
         """Overall accuracy >= 70%."""
         report = _get_evaluation_report()
-        assert report.overall_accuracy >= 0.70, (
-            f"Accuracy {report.overall_accuracy:.2%} below 70% baseline"
-        )
+        assert (
+            report.overall_accuracy >= 0.70
+        ), f"Accuracy {report.overall_accuracy:.2%} below 70% baseline"
         assert report.meets_baseline is True
 
     def test_per_class_results_has_all_types(self):

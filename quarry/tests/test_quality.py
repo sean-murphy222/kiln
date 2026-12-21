@@ -2,9 +2,7 @@
 Tests for CHONK quality analysis.
 """
 
-import pytest
-
-from chonk.core.document import Block, Chunk, ChonkDocument, QualityScore
+from chonk.core.document import Chunk, QualityScore
 from chonk.utils.quality import QualityAnalyzer
 
 

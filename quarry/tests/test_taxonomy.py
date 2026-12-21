@@ -65,21 +65,17 @@ class TestDocumentTypeProfiles:
         valid_names = set(DocumentFingerprint().feature_names())
         for dt, profile in DOCUMENT_TYPE_PROFILES.items():
             for name in profile.feature_means:
-                assert name in valid_names, (
-                    f"Profile {dt.value} has invalid feature name: {name}"
-                )
+                assert name in valid_names, f"Profile {dt.value} has invalid feature name: {name}"
             for name in profile.feature_stds:
-                assert name in valid_names, (
-                    f"Profile {dt.value} has invalid std feature name: {name}"
-                )
+                assert (
+                    name in valid_names
+                ), f"Profile {dt.value} has invalid std feature name: {name}"
 
     def test_profiles_have_positive_stds(self):
         """All feature_stds values are positive."""
         for dt, profile in DOCUMENT_TYPE_PROFILES.items():
             for name, std in profile.feature_stds.items():
-                assert std > 0, (
-                    f"Profile {dt.value} has non-positive std for {name}: {std}"
-                )
+                assert std > 0, f"Profile {dt.value} has non-positive std for {name}: {std}"
 
     def test_profile_labels_match_keys(self):
         """Profile label field matches its dict key."""

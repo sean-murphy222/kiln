@@ -141,9 +141,7 @@ class TestBuildFromBlocksBasic:
         assert tree.document_id == "my-doc"
 
     def test_metadata_preserved(self):
-        tree = HierarchyBuilder.build_from_blocks(
-            [], document_id="d", metadata={"source": "test"}
-        )
+        tree = HierarchyBuilder.build_from_blocks([], document_id="d", metadata={"source": "test"})
         assert tree.metadata["source"] == "test"
 
 

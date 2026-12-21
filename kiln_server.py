@@ -48,11 +48,11 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 
 _ALLOWED_ORIGINS = [
-    "http://localhost:5173",   # Vite dev server
-    "http://localhost:8420",   # Self (for Swagger UI)
+    "http://localhost:5173",  # Vite dev server
+    "http://localhost:8420",  # Self (for Swagger UI)
     "http://127.0.0.1:5173",
     "http://127.0.0.1:8420",
-    "app://.",                 # Electron production
+    "app://.",  # Electron production
 ]
 
 app.add_middleware(
@@ -139,9 +139,7 @@ def _mount_foundry() -> None:
     try:
         from foundry.src.server import router as foundry_router
 
-        app.include_router(
-            foundry_router, prefix="/api/foundry", tags=["foundry"]
-        )
+        app.include_router(foundry_router, prefix="/api/foundry", tags=["foundry"])
         _tool_status["foundry"]["loaded"] = True
         logger.info("Foundry router mounted at /api/foundry/")
     except Exception as exc:
@@ -191,9 +189,7 @@ def _mount_hearth() -> None:
             feedback_manager=feedback_manager,
         )
 
-        app.include_router(
-            hearth_router, prefix="/api/hearth", tags=["hearth"]
-        )
+        app.include_router(hearth_router, prefix="/api/hearth", tags=["hearth"])
         _tool_status["hearth"]["loaded"] = True
         logger.info("Hearth router mounted at /api/hearth/")
     except Exception as exc:

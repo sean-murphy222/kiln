@@ -2,13 +2,11 @@
 Tests for CHONK chunking strategies.
 """
 
-import pytest
-
 from chonk.chunkers import ChunkerConfig, ChunkerRegistry
 from chonk.chunkers.fixed import FixedSizeChunker
 from chonk.chunkers.hierarchy import HierarchyChunker
 from chonk.chunkers.recursive import RecursiveChunker
-from chonk.core.document import Block, BlockType, ChonkDocument, DocumentMetadata
+from chonk.core.document import Block, BlockType, ChonkDocument
 
 
 class TestChunkerConfig:
@@ -113,7 +111,11 @@ class TestRecursiveChunker:
                 Block(
                     id="b1",
                     type=BlockType.TEXT,
-                    content="First paragraph with some additional content to make it longer.\n\nSecond paragraph with more text to exceed token limits.\n\nThird paragraph also with substantial content.",
+                    content=(
+                        "First paragraph with some additional content to make it longer.\n\n"
+                        "Second paragraph with more text to exceed token limits.\n\n"
+                        "Third paragraph also with substantial content."
+                    ),
                     page=1,
                 ),
             ],
@@ -162,7 +164,9 @@ class TestHierarchyChunker:
             source_path="test.md",
             source_type="md",
             blocks=[
-                Block(id="h1", type=BlockType.HEADING, content="Introduction", page=1, heading_level=1),
+                Block(
+                    id="h1", type=BlockType.HEADING, content="Introduction", page=1, heading_level=1
+                ),
                 Block(id="p1", type=BlockType.TEXT, content="Intro content " * 20, page=1),
                 Block(id="h2", type=BlockType.HEADING, content="Methods", page=1, heading_level=1),
                 Block(id="p2", type=BlockType.TEXT, content="Methods content " * 20, page=1),

@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from chonk.tier1.classifier import (
     ClassificationResult,
     DocumentClassifier,
-    FeatureImportance,
     TrainingReport,
 )
 from chonk.tier1.fingerprinter import (
@@ -26,7 +24,6 @@ from chonk.tier1.taxonomy import (
     DocumentType,
 )
 from chonk.tier1.training_data import generate_training_corpus
-
 
 # ---------------------------------------------------------------------------
 # Helpers

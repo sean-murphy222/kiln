@@ -5,10 +5,9 @@ Tests for CHONK document loaders.
 from pathlib import Path
 
 import pytest
-
 from chonk.core.document import BlockType
 from chonk.loaders import LoaderRegistry
-from chonk.loaders.base import BaseLoader, LoaderError
+from chonk.loaders.base import LoaderError
 from chonk.loaders.markdown import MarkdownLoader
 from chonk.loaders.text import TextLoader
 

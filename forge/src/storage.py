@@ -1000,9 +1000,7 @@ class ForgeStorage:
         Returns:
             The saved session.
         """
-        responses_json = json.dumps(
-            {k: v.to_dict() for k, v in session.responses.items()}
-        )
+        responses_json = json.dumps({k: v.to_dict() for k, v in session.responses.items()})
         self._conn.execute(
             "INSERT INTO discovery_sessions "
             "(id, discipline_name, contributor_id, current_phase, "
@@ -1027,17 +1025,13 @@ class ForgeStorage:
                 session.generated_discipline_id,
                 session.started_at.isoformat(),
                 session.updated_at.isoformat(),
-                session.completed_at.isoformat()
-                if session.completed_at
-                else None,
+                session.completed_at.isoformat() if session.completed_at else None,
             ),
         )
         self._conn.commit()
         return session
 
-    def get_discovery_session(
-        self, session_id: str
-    ) -> DiscoverySession | None:
+    def get_discovery_session(self, session_id: str) -> DiscoverySession | None:
         """Fetch a discovery session by ID.
 
         Args:
@@ -1175,10 +1169,7 @@ class ForgeStorage:
     def _row_to_discovery_session(row: sqlite3.Row) -> DiscoverySession:
         """Convert a database row to a DiscoverySession."""
         responses_raw = json.loads(row["responses_json"])
-        responses = {
-            k: QuestionResponse.from_dict(v)
-            for k, v in responses_raw.items()
-        }
+        responses = {k: QuestionResponse.from_dict(v) for k, v in responses_raw.items()}
         completed_at = row["completed_at"]
         if completed_at:
             completed_at = datetime.fromisoformat(completed_at)

@@ -2,21 +2,15 @@
 Tests for CHONK core document models.
 """
 
-import json
-from datetime import datetime
 from pathlib import Path
-
-import pytest
 
 from chonk.core.document import (
     Block,
     BlockType,
-    Chunk,
-    ChunkMetadata,
     ChonkDocument,
     ChonkProject,
-    DocumentMetadata,
-    ProjectSettings,
+    Chunk,
+    ChunkMetadata,
     QualityScore,
     TestQuery,
     TestSuite,
