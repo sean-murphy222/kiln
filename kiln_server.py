@@ -167,6 +167,7 @@ def _mount_hearth() -> None:
         )
         from hearth.src.server import configure
         from hearth.src.server import router as hearth_router
+        from kiln_retrieval import LiveQuarryDocumentBrowser
 
         # Create default instances for MVP
         model_manager = ModelManager()
@@ -180,7 +181,9 @@ def _mount_hearth() -> None:
             model_manager=model_manager,
             rag_pipeline=rag_pipeline,
         )
-        browser = DocumentBrowser()
+        # Reads Quarry's live project so Hearth's document endpoints reflect
+        # what has actually been ingested (the MVP used an empty browser).
+        browser: DocumentBrowser = LiveQuarryDocumentBrowser()
         feedback_manager = FeedbackManager()
 
         configure(
@@ -209,13 +212,19 @@ def _create_default_rag_pipeline() -> Any:
     Returns:
         A RAGPipeline configured from environment settings.
     """
+    from foundry.src import backend_config
     from foundry.src.inference_factory import build_inference
     from foundry.src.rag_integration import RAGPipeline
     from kiln_retrieval import RealQuarryRetrievalAdapter
 
     model = build_inference(default_response="I don't know.")
     retrieval = RealQuarryRetrievalAdapter()
-    return RAGPipeline(model=model, retrieval=retrieval)
+    # Report the real model id (not a placeholder) so the UI shows what answered.
+    if backend_config.get_inference_backend() == "transformers":
+        model_name = backend_config.get_base_model()
+    else:
+        model_name = "mock"
+    return RAGPipeline(model=model, retrieval=retrieval, model_name=model_name)
 
 
 # ---------------------------------------------------------------------------

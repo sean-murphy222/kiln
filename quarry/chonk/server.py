@@ -93,6 +93,21 @@ _state: dict[str, Any] = {
 }
 
 
+def get_active_project() -> ChonkProject | None:
+    """Return the live Quarry project, restoring the autosave after a restart.
+
+    Unlike ``_get_project`` this never raises; callers in other tools (notably
+    Hearth's document browser) get ``None`` when nothing has been created yet.
+
+    Returns:
+        The current ``ChonkProject`` or ``None``.
+    """
+    project = _state.get("project")
+    if project is None:
+        project = _autoload_project()
+    return project
+
+
 def get_active_tester() -> RetrievalTester | None:
     """Return the live in-memory retrieval index, or None if not initialized.
 
