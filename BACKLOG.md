@@ -709,17 +709,19 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 
 ### Sprint 20: Retrieval quality
 
-- [ ] **T-062** | P1 | 8 pts | Sprint 20
+- [x] **T-062** | P1 | 8 pts | Sprint 20 ✅
   **Title:** Hybrid search (BM25 + dense, RRF) and cross-encoder reranking
   **Description:** Add a BM25 index beside the dense index, fuse with reciprocal rank fusion, rerank the fused candidates with an American-origin cross-encoder (IBM granite-embedding-reranker-english-r2). All stages optional and configurable.
   **Files:** quarry/chonk/testing/searcher.py, quarry/chonk/testing/reranker.py, quarry/tests/
   **Depends On:** T-060
+  **Completed:** 2026-12-21 | PR #157 merged | 26 tests; hybrid is the server default, rerank opt-in
 
-- [ ] **T-063** | P1 | 5 pts | Sprint 20
+- [x] **T-063** | P1 | 5 pts | Sprint 20 ✅
   **Title:** MIL-STD golden retrieval set and evaluation harness
   **Description:** Author ~100 questions over MIL-STD-40051 with expected pages/sections; add recall@k and MRR to the retrieval tester; script that reports dense vs hybrid vs hybrid+rerank on the real document.
   **Files:** quarry/eval/milstd_golden.json, quarry/chonk/testing/metrics.py, scripts/eval_retrieval.py
   **Depends On:** T-062
+  **Completed:** 2026-12-21 | PR #158 merged | 108 questions; measured dense .852 → hybrid .898 → +rerank .935 hit@5 (docs/RETRIEVAL_EVAL.md)
 
 ### Sprint 21: Training truth and currency
 
@@ -735,11 +737,12 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
   **Files:** pyproject.toml, docs/INSTALLATION.md
   **Depends On:** T-064
 
-- [ ] **T-066** | P1 | 8 pts | Sprint 21
+- [x] **T-066** | P1 | 8 pts | Sprint 21 ✅
   **Title:** Wire or retire Tier 1 / QA / enrichment / metadata filter
   **Description:** Decide per module. Wire enrichment + metadata pre-filter into live ingestion and search; run the Tier 1 classifier on upload; apply the QA block filter on non-Docling paths. Retire anything that remains unused.
   **Files:** quarry/chonk/server.py, quarry/chonk/retrieval/*, quarry/chonk/tier1/*, quarry/chonk/qa/*
   **Depends On:** T-060, T-062
+  **Completed:** 2026-12-21 | WIRED: Tier 1 classifier on PDF upload (tier1/service.py), QA filter + normalizer before block chunking, enrichment on every chunk, Stage 1 metadata pre-filter in search (explicit + query-inferred, soft), Docling TOC-chunk dropping. RETIRED: retrieval/pipeline.py, search.py, validation.py. 26 tests
 
 ---
 
@@ -809,6 +812,8 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
 - T-059: Housekeeping, CI pipeline, Playwright smoke suite (PRs #152, #153, CI PR)
 - T-060: Wire dormant retrieval plumbing into the live index (PR #154, 18 tests)
 - T-061: Hearth request fidelity (PR #155, 25 tests)
+- T-062: Hybrid BM25+dense search with RRF and optional reranking (PR #157, 26 tests)
+- T-063: MIL-STD golden retrieval set + eval harness (PR #158, 12 tests, measured run)
 
 ## Icebox
 <!-- Unscheduled work: tech debt, nice-to-haves, future ideas -->

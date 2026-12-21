@@ -21,6 +21,7 @@ a ``DoclingDocument`` is available.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from chonk.cleaning.normalizer import normalize_text
@@ -44,6 +45,9 @@ DEFAULT_MAX_TOKENS = 256
 # legitimate body chunk that merely mentions a phrase is never removed.
 _FRONT_MATTER_PATTERNS = BOILERPLATE_PATTERNS + DISTRIBUTION_PATTERNS + TOC_PATTERNS
 _BOILERPLATE_MAX_TOKENS = 100
+# A table-of-contents line: text, then dot leaders or whitespace, then a page
+# reference such as "47", "1-1", or "A-3" at the end of the line.
+_TOC_LINE_RE = re.compile(r"(?:\.{2,}\s*|\s)(?:[A-Z]|\d{1,3})?-?\d{1,4}$")
 
 # Section-aware semantic consolidation (post-Docling). HybridChunker leaves many
 # small fragments; we merge adjacent chunks in the SAME section that are
@@ -231,6 +235,8 @@ class DoclingChunker:
         token_count = count_tokens(content)
         if self._is_front_matter_boilerplate(content, token_count):
             return None
+        if self._is_toc_chunk(content):
+            return None
 
         meta = getattr(dc, "meta", None)
         headings = list(getattr(meta, "headings", None) or []) if meta else []
@@ -277,6 +283,29 @@ class DoclingChunker:
                 if isinstance(page_no, int):
                     pages.add(page_no)
         return sorted(pages)
+
+    @staticmethod
+    def _is_toc_chunk(content: str, min_lines: int = 4, ratio: float = 0.6) -> bool:
+        """True when most lines look like table-of-contents entries.
+
+        A TOC line ends in a page reference (``... 47``, ``Introduction 1-1``,
+        ``Safety A-3``), usually after dot leaders. Requiring several such lines
+        and a high ratio keeps a numbered procedure step ("Torque to 35") from
+        ever tripping it.
+
+        Args:
+            content: Normalized chunk text.
+            min_lines: Minimum non-empty lines before the heuristic applies.
+            ratio: Fraction of lines that must look like TOC entries.
+
+        Returns:
+            Whether the chunk should be dropped as a table of contents.
+        """
+        lines = [line.strip() for line in content.splitlines() if line.strip()]
+        if len(lines) < min_lines:
+            return False
+        hits = sum(1 for line in lines if _TOC_LINE_RE.search(line))
+        return hits / len(lines) >= ratio
 
     @staticmethod
     def _is_front_matter_boilerplate(content: str, token_count: int) -> bool:

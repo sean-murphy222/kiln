@@ -19,11 +19,13 @@ no code changes.
 load-bearing modules are implemented and unit-tested but not connected into the
 live request paths:
 
-- **Quarry** processes documents for real on the server path (PyMuPDF/pdfplumber
-  → `HierarchyChunker` → real `QualityAnalyzer` → real `all-MiniLM` embeddings in
-  `RetrievalTester`). But the documented "tiered" pipeline (Tier-1 classifier, QA
-  filter, normalizer, enrichment, 3-stage retrieval) runs **only in
-  `scripts/demo_mvp.py`**, not in the live upload/search flow.
+- **Quarry** processes documents for real on the server path (Docling →
+  `HybridChunker` + consolidation, hierarchy chunker fallback → real
+  `QualityAnalyzer` → hybrid BM25 + dense search in `RetrievalTester`). As of
+  Dec 2026 (T-066) the tiered modules run in the live flow too: the Tier-1
+  classifier on every PDF upload, QA filter + normalizer on block-based
+  chunking, enrichment on every chunk, and the metadata pre-filter in search.
+  The standalone 3-stage `RetrievalPipeline` was retired as superseded.
 - **Hearth chat runs end-to-end but answers with zero document grounding** —
   `kiln_server.py:_create_default_rag_pipeline()` injects a `_StubRetrieval` that
   always returns `[]`. **This is the single biggest blocker.**

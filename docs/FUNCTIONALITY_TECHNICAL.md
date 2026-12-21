@@ -64,7 +64,7 @@ kiln/
 │   ├── cleaning/         # normalizer
 │   ├── chunkers/         # base, hierarchy, fixed, recursive
 │   ├── enrichment/       # extractor, profiles, rules, validators, result
-│   ├── retrieval/        # pipeline, filters, search, validation (3-stage)
+│   ├── retrieval/        # filters (Stage 1 metadata pre-filter), query_filters
 │   ├── exporters/        # base, jsonl, csv_export, json_export, schema
 │   ├── diagnostics/      # analyzer, fix_orchestrator, fix_strategies,
 │   │                     #   question_generator, test_runner
@@ -127,24 +127,27 @@ flowchart LR
 - **Chunkers (`chunkers/`):** merge blocks into chunks — hierarchical (recommended,
   one chunk per section with hierarchy path), fixed (token window, baseline),
   recursive.
-- **Retrieval (`retrieval/`):** 3-stage — `filters.py` deterministic metadata
-  pre-filter (80–90% search-space reduction) → `search.py` semantic search
-  (sentence-transformers `all-MiniLM-L6-v2`) → `validation.py` pattern validation.
+- **Retrieval (`retrieval/` + `testing/searcher.py`):** Stage 1 `filters.py`
+  deterministic metadata pre-filter, fed by explicit criteria or by
+  `query_filters.py` (identifiers found in the query) → Stage 2 hybrid scoring
+  (`testing/lexical.py` BM25 fused with `all-MiniLM-L6-v2` cosine via RRF) →
+  Stage 3 optional cross-encoder rerank (`testing/reranker.py`). Measured in
+  `docs/RETRIEVAL_EVAL.md`.
 - **Diagnostics (`diagnostics/`):** detects four chunk-failure classes
   (semantic incompleteness/contamination, structural breakage, reference
   orphaning) and proposes fixes.
 
-**Live server path vs library.** Important nuance: the *running* server
-(`chonk/server.py`) wires a focused subset — upload → extraction
-(PyMuPDF/pdfplumber, with heuristic heading detection in `loaders/pdf.py`) →
-`HierarchyChunker` → real `QualityAnalyzer` → an in-memory embedding index
-(`testing/searcher.py`, real `all-MiniLM` cosine search). The Tier-1 classifier,
-`qa/filters`, `cleaning/normalizer`, `enrichment`, and the 3-stage
-`retrieval/pipeline` are **fully implemented and unit-tested but not invoked by
-the live upload/search flow** — they run from `scripts/demo_mvp.py`. There are
-two retrieval implementations: `testing/searcher.py` (semantic, used by the
-server) and `retrieval/pipeline.py` (the documented 3-stage metadata-filtered
-design, which currently ships only a keyword `SearchProvider`).
+**Live server path.** As of Dec 2026 (T-060 through T-066) the running
+server (`chonk/server.py`) wires the full pipeline: upload → Tier-1
+classification (`tier1/service.py`, PDFs) → extraction (Docling by default,
+PyMuPDF/pdfplumber fallback) → chunking (Docling `HybridChunker` + section-aware
+consolidation and TOC dropping; or QA filter + normalizer + block chunker) →
+`enrichment` stamping `document_type` and `enrichment_fields` on every chunk →
+real `QualityAnalyzer` → a persisted in-memory index (`testing/searcher.py`:
+contextualized embeddings cached beside the autosave, BM25 + dense fusion,
+metadata pre-filter, optional reranker). The earlier standalone
+`retrieval/pipeline.py` / `search.py` / `validation.py` were never invoked by
+the server and were retired in favor of this path.
 
 **Status:** the live path processes real PDFs end to end with real semantic
 search. Stubs/notes: `server.py:957` (hierarchy-stats) returns a placeholder
