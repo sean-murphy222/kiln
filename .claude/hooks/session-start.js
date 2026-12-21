@@ -10,6 +10,24 @@ const path = require("path");
 const mode = process.argv[2] || "startup";
 const projectDir = getProjectDir();
 
+// On a fresh session, rotate the change log so the quality gate scopes its
+// work to THIS session's changes. Without this the log grows unbounded and
+// the gate re-runs the full test suite forever. Resume/compact keep the log
+// because the session is genuinely continuing.
+if (mode === "startup") {
+  const logPath = path.join(projectDir, ".claude", "session-log.jsonl");
+  try {
+    if (fs.existsSync(logPath)) {
+      fs.renameSync(
+        logPath,
+        path.join(projectDir, ".claude", "session-log.prev.jsonl"),
+      );
+    }
+  } catch {
+    // Non-critical; gate falls back to scanning whatever log exists.
+  }
+}
+
 feedback("=== AUTONOMOUS SCRUM SESSION ===");
 feedback(`Mode: ${mode} | Date: ${new Date().toLocaleString()}`);
 feedback("");
@@ -65,6 +83,6 @@ if (mode === "resume" || mode === "compact") {
 
 feedback("");
 feedback(
-  "ENFORCEMENT ACTIVE: 19 hooks enforcing quality, security, and conventions."
+  "ENFORCEMENT ACTIVE: 19 hooks enforcing quality, security, and conventions.",
 );
 feedback("Read BACKLOG.md for current sprint tasks.");
