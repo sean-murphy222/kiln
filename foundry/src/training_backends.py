@@ -19,12 +19,14 @@ default backend lazily), so there is no import cycle.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from foundry.src import backend_config
 from foundry.src.training import (
     BaseModelFamily,
     TrainingConfig,
@@ -180,6 +182,46 @@ def sft_config_kwargs(config: TrainingConfig, has_eval: bool = False) -> dict[st
         kwargs["eval_strategy"] = "epoch"
         kwargs["per_device_eval_batch_size"] = config.batch_size
     return kwargs
+
+
+def adapt_trainer_kwargs(kwargs: dict[str, Any], config_cls: Any) -> dict[str, Any]:
+    """Fit our trainer kwargs to whatever ``config_cls`` (``trl.SFTConfig``) accepts.
+
+    The HF stack renames arguments across majors; transformers 5 removed
+    ``warmup_ratio`` in favour of ``warmup_steps`` accepting a float ratio.
+    Unknown keys are dropped with a warning instead of crashing a training run.
+
+    Args:
+        kwargs: Keyword arguments built by :func:`sft_config_kwargs`.
+        config_cls: The config class that will receive them.
+
+    Returns:
+        A new kwargs dict accepted by ``config_cls``.
+    """
+    try:
+        accepted = set(inspect.signature(config_cls.__init__).parameters)
+    except (TypeError, ValueError):  # exotic class without an introspectable init
+        return dict(kwargs)
+    accepted.discard("self")
+    if any(
+        p.kind == inspect.Parameter.VAR_KEYWORD
+        for p in inspect.signature(config_cls.__init__).parameters.values()
+    ):
+        return dict(kwargs)
+
+    adapted = dict(kwargs)
+    if "warmup_ratio" in adapted and "warmup_ratio" not in accepted:
+        ratio = adapted.pop("warmup_ratio")
+        if "warmup_steps" in accepted and "warmup_steps" not in adapted:
+            adapted["warmup_steps"] = float(ratio)  # float < 1 means a ratio in transformers 5
+    dropped = [key for key in adapted if key not in accepted]
+    for key in dropped:
+        adapted.pop(key)
+    if dropped:
+        logger.warning(
+            "Trainer config %s does not accept %s; dropped", config_cls.__name__, dropped
+        )
+    return adapted
 
 
 # ===================================================================
@@ -391,8 +433,11 @@ class RealLoRABackend:
             )
 
             lora_config = LoraConfig(**lora_config_kwargs(config))
-            sft_config = SFTConfig(**sft_config_kwargs(config, has_eval=eval_ds is not None))
-            model = AutoModelForCausalLM.from_pretrained(config.base_model, dtype=torch.bfloat16)
+            sft_kwargs = sft_config_kwargs(config, has_eval=eval_ds is not None)
+            sft_config = SFTConfig(**adapt_trainer_kwargs(sft_kwargs, SFTConfig))
+            model = AutoModelForCausalLM.from_pretrained(
+                config.base_model, dtype=torch.bfloat16, **backend_config.hub_kernels_kwargs()
+            )
 
             logic = _BridgeLogic(callback, config)
 

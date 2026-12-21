@@ -86,3 +86,18 @@ auto-config was changed to the validated recipe (lr 2e-4, batch 2, 5 epochs)
 in the same change set; the first "lower LR for small data" rule was a
 guess, and the measurement says the opposite at this scale.
 
+## 2026-12-21T16:00:31 — microsoft/Phi-3.5-mini-instruct (upgraded stack: transformers 5.27, trl 1.20, peft 0.22)
+
+Same recipe as the 15:04 run, re-executed after the T-065 dependency upgrade
+to prove the training path still works: identical convergence and the same
+100% held-out format adherence. Required `use_kernels=False` (Hub kernels need
+triton, absent on Windows) and the `warmup_ratio` → `warmup_steps` mapping.
+
+| | base | adapter |
+|---|---|---|
+| format adherence (held-out, n=16) | 0% | 100% |
+| mean embedding similarity to reference | 0.640 | 0.986 |
+| Foundry competency score (correct / total) | 2/16 | 16/16 |
+
+Training: 87 train / 9 val examples, 5 epochs, lr 0.0002, batch 2 x 4 accumulation, LoRA r=16 on ['qkv_proj', 'o_proj'], 55 logged steps, 48s. Train loss 3.529 → 0.179; validation loss [1.5244, 0.6012, 0.2805, 0.2075, 0.1929]. Peak GPU memory 8.3 GB.
+

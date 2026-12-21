@@ -732,11 +732,12 @@ validated only by a one-off smoke run, (d) stack several releases behind. Tasks 
   **Depends On:** None
   **Completed:** 2026-12-21 | Real eval_loss per epoch, GPU released after runs, gradient checkpointing; `scripts/validate_lora.py` on Phi-3.5-mini (RTX 5080): 2 epochs → adapter 0% format / 0.677 sim; 5 epochs → **100% format adherence, 16/16, sim 0.990** vs base 0% / 2/16 (docs/TRAINING_VALIDATION.md)
 
-- [ ] **T-065** | P2 | 3 pts | Sprint 21
+- [x] **T-065** | P2 | 3 pts | Sprint 21 ✅
   **Title:** Dependency pinning and upgrades
   **Description:** Pin torch and the ML stack to known-good versions; upgrade Docling (progress callbacks, Granite-Docling V2) and the HF stack where the suite stays green.
   **Files:** pyproject.toml, docs/INSTALLATION.md
   **Depends On:** T-064
+  **Completed:** 2026-12-21 | Upgraded docling 2.64→2.159, transformers 4.57→5.27, trl 0.19→1.20, peft 0.19→0.22, sentence-transformers 5.1→6.3; validated by full suite + GPU tests + both validation scripts; pinned. Compat shims: Hub kernels off (triton), SFTConfig kwarg adapter
 
 - [x] **T-066** | P1 | 8 pts | Sprint 21 ✅
   **Title:** Wire or retire Tier 1 / QA / enrichment / metadata filter
