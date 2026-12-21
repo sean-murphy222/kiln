@@ -678,12 +678,74 @@
 
 ---
 
+## PHASE 6: HARDENING & CURRENCY (Dec 2026)
+
+Context: Dec 2026 audit found (a) the live RAG path uses none of the Tier 1 / QA / enrichment /
+metadata-filtered-retrieval modules, (b) no automated browser tests and no CI, (c) LoRA training
+validated only by a one-off smoke run, (d) stack several releases behind. Tasks below address each.
+
+### Sprint 19: Foundations
+
+- [ ] **T-059** | P1 | 5 pts | Sprint 19
+  **Title:** Housekeeping, CI pipeline, and Playwright smoke suite
+  **Description:** Commit scoped quality-gate hooks; clean untracked debris; add GitHub Actions running pytest + vitest + Playwright; add Playwright smoke tests for the Quarry and Hearth happy paths against a live kiln_server (mock inference).
+  **Files:** .claude/hooks/*, .github/workflows/ci.yml, ui/playwright.config.ts, ui/e2e/*.spec.ts
+  **Depends On:** None
+
+- [ ] **T-060** | P1 | 5 pts | Sprint 19
+  **Title:** Wire existing retrieval plumbing into the live path
+  **Description:** Index the heading-contextualized `embed_text` instead of raw content; persist embedding vectors alongside the autosave so restarts don't re-embed; route the `embedding_model` setting into `RetrievalTester`.
+  **Files:** quarry/chonk/testing/searcher.py, quarry/chonk/server.py, quarry/tests/
+  **Depends On:** None
+
+- [ ] **T-061** | P1 | 3 pts | Sprint 19
+  **Title:** Hearth request fidelity
+  **Description:** Honor `max_context_chunks` from the query request; include recent conversation turns in the prompt; connect `DocumentBrowser` to Quarry's live documents; report the real model id in `model_used`.
+  **Files:** hearth/src/inference.py, foundry/src/rag_integration.py, kiln_server.py, hearth/tests/
+  **Depends On:** None
+
+### Sprint 20: Retrieval quality
+
+- [ ] **T-062** | P1 | 8 pts | Sprint 20
+  **Title:** Hybrid search (BM25 + dense, RRF) and cross-encoder reranking
+  **Description:** Add a BM25 index beside the dense index, fuse with reciprocal rank fusion, rerank the fused candidates with an American-origin cross-encoder (IBM granite-embedding-reranker-english-r2). All stages optional and configurable.
+  **Files:** quarry/chonk/testing/searcher.py, quarry/chonk/testing/reranker.py, quarry/tests/
+  **Depends On:** T-060
+
+- [ ] **T-063** | P1 | 5 pts | Sprint 20
+  **Title:** MIL-STD golden retrieval set and evaluation harness
+  **Description:** Author ~100 questions over MIL-STD-40051 with expected pages/sections; add recall@k and MRR to the retrieval tester; script that reports dense vs hybrid vs hybrid+rerank on the real document.
+  **Files:** quarry/eval/milstd_golden.json, quarry/chonk/testing/metrics.py, scripts/eval_retrieval.py
+  **Depends On:** T-062
+
+### Sprint 21: Training truth and currency
+
+- [ ] **T-064** | P1 | 5 pts | Sprint 21
+  **Title:** Real LoRA validation
+  **Description:** Set `eval_strategy` so real eval_loss is recorded; run a real GPU base-vs-adapter comparison on the current default model with a synthetic style curriculum; document the measured result.
+  **Files:** foundry/src/training_backends.py, foundry/tests/test_training_gpu.py, docs/TRAINING_VALIDATION.md
+  **Depends On:** None
+
+- [ ] **T-065** | P2 | 3 pts | Sprint 21
+  **Title:** Dependency pinning and upgrades
+  **Description:** Pin torch and the ML stack to known-good versions; upgrade Docling (progress callbacks, Granite-Docling V2) and the HF stack where the suite stays green.
+  **Files:** pyproject.toml, docs/INSTALLATION.md
+  **Depends On:** T-064
+
+- [ ] **T-066** | P1 | 8 pts | Sprint 21
+  **Title:** Wire or retire Tier 1 / QA / enrichment / metadata filter
+  **Description:** Decide per module. Wire enrichment + metadata pre-filter into live ingestion and search; run the Tier 1 classifier on upload; apply the QA block filter on non-Docling paths. Retire anything that remains unused.
+  **Files:** quarry/chonk/server.py, quarry/chonk/retrieval/*, quarry/chonk/tier1/*, quarry/chonk/qa/*
+  **Depends On:** T-060, T-062
+
+---
+
 ## In Progress
 <!-- Tasks currently being worked on -->
+- T-059: Housekeeping, CI, Playwright smoke suite (branch feature/housekeeping-dec-2026)
 
 ## In Review
 <!-- Tasks with implementation done, awaiting security + QA review -->
-- PR #34: Full UI build (Sprints 12-18) — pending review
 
 ## Done
 <!-- Completed tasks -->
@@ -776,7 +838,7 @@
 
 ## Sprint Metrics
 
-- **Current Sprint:** Sprint 18 ✅ COMPLETE — FULL UI COMPLETE
+- **Current Sprint:** Sprint 19 (Phase 6: Hardening & Currency) — started 2026-12-21
 - **Velocity:** 355 story points (55 tasks across 18 sprints)
 - **Backend Tasks Completed:** 30 / 32 (T-012 deferred, T-020 requires real domain expert)
 - **Frontend Tasks Completed:** 25 / 25 (T-033–T-058, skipping T-044 feedback dashboard rolled into T-043)

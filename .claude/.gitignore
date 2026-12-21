@@ -1,0 +1,4 @@
+# Transient orchestrator state — regenerated each session, never committed
+session-log.jsonl
+session-log.prev.jsonl
+backups/

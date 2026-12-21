@@ -86,6 +86,12 @@ MIL-STD PDF, verified at the API layer.
    resolving to the correct page/section — **all visible in the app**.
 5. Capture screenshots; document the validated end-to-end run.
 
+**Result (2026-06-27): PASSED.** Phi-3.5-mini (no HF token) + real Quarry retrieval over the in-repo
+MIL-STD-40051 PDF, driven entirely through the Hearth chat UI, returned a grounded answer with five
+page-level citations rendered in the app.
+
+![Hearth real RAG over MIL-STD](images/hearth-real-rag-milstd.png)
+
 ### Phase 6 — Fine-tune track (optional, parallel; needs a curriculum)
 
 - T-020: a domain expert authors 30–50 approved examples in Forge (the long pole,

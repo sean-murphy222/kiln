@@ -152,3 +152,10 @@ playwright-report/
 # Scratch UI screenshots / captures
 test-*.png
 ui-*.png
+
+# Playwright MCP session captures (manual browser-driving logs, not tests)
+.playwright-mcp/
+
+# SAFETY NET (Dec 2026): .env.example currently holds a live-looking API key.
+# Remove this line once the file contains only placeholder values.
+.env.example
