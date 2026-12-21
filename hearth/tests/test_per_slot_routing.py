@@ -45,9 +45,7 @@ class FakeBackend:
 def _enable_real(monkeypatch: pytest.MonkeyPatch, backends: list[FakeBackend]) -> None:
     monkeypatch.setenv("KILN_INFERENCE_BACKEND", "transformers")
     it = iter(backends)
-    monkeypatch.setattr(
-        "foundry.src.inference_factory.build_inference", lambda **kw: next(it)
-    )
+    monkeypatch.setattr("foundry.src.inference_factory.build_inference", lambda **kw: next(it))
 
 
 # --- default (mock) path unchanged -----------------------------------------

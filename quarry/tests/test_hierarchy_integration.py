@@ -126,9 +126,7 @@ class TestTier1Integration:
             "document_type": DocumentType.TECHNICAL_MANUAL.value,
             "numbering_scheme": "decimal",
         }
-        tree = HierarchyBuilder.build_from_blocks(
-            blocks, document_id="doc", structural_hints=hints
-        )
+        tree = HierarchyBuilder.build_from_blocks(blocks, document_id="doc", structural_hints=hints)
         assert tree.metadata.get("document_type") == "technical_manual"
         assert tree.metadata.get("numbering_scheme") == "decimal"
 

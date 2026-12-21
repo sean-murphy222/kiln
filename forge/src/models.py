@@ -537,27 +537,18 @@ class DiscoverySession:
             "contributor_id": self.contributor_id,
             "current_phase": self.current_phase.value,
             "status": self.status.value,
-            "responses": {
-                k: v.to_dict() for k, v in self.responses.items()
-            },
+            "responses": {k: v.to_dict() for k, v in self.responses.items()},
             "generated_discipline_id": self.generated_discipline_id,
             "started_at": self.started_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
-            "completed_at": (
-                self.completed_at.isoformat()
-                if self.completed_at
-                else None
-            ),
+            "completed_at": (self.completed_at.isoformat() if self.completed_at else None),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DiscoverySession:
         """Deserialize from dictionary."""
         responses_raw = data.get("responses", {})
-        responses = {
-            k: QuestionResponse.from_dict(v)
-            for k, v in responses_raw.items()
-        }
+        responses = {k: QuestionResponse.from_dict(v) for k, v in responses_raw.items()}
         completed_at = data.get("completed_at")
         if completed_at and isinstance(completed_at, str):
             completed_at = datetime.fromisoformat(completed_at)

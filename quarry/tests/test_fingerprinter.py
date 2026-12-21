@@ -9,7 +9,6 @@ import os
 
 import fitz
 import pytest
-
 from chonk.tier1.fingerprinter import (
     ByteLevelFeatures,
     CharacterFeatures,
@@ -21,10 +20,10 @@ from chonk.tier1.fingerprinter import (
     StructuralRhythmFeatures,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers: synthetic PDF factory
 # ---------------------------------------------------------------------------
+
 
 def create_pdf(
     tmp_path,
@@ -117,7 +116,9 @@ def create_pdf(
                     page.insert_textbox(cell, f"R{row}C{col}", fontsize=8, fontname="helv")
 
         if add_page_numbers:
-            footer_rect = fitz.Rect(page_width / 2 - 20, page_height - 30, page_width / 2 + 20, page_height - 10)
+            footer_rect = fitz.Rect(
+                page_width / 2 - 20, page_height - 30, page_width / 2 + 20, page_height - 10
+            )
             page.insert_textbox(footer_rect, str(i + 1), fontsize=10, fontname="helv")
 
         if add_links:
@@ -187,8 +188,14 @@ class TestByteLevelFeatures:
         f = ByteLevelFeatures()
         keys = set(f.to_dict().keys())
         expected = {
-            "file_size", "pdf_version", "object_count", "stream_count",
-            "has_metadata", "has_xmp_metadata", "page_count", "encrypted",
+            "file_size",
+            "pdf_version",
+            "object_count",
+            "stream_count",
+            "has_metadata",
+            "has_xmp_metadata",
+            "page_count",
+            "encrypted",
             "has_acroform",
         }
         assert keys == expected
@@ -576,18 +583,14 @@ class TestFontFeatureAnalysis:
 
     def test_varying_fonts_increases_distinct_sizes(self, tmp_path):
         """Multiple font sizes increases distinct_sizes count."""
-        pdf_path = create_pdf(
-            tmp_path, pages=3, text="Body text", varying_fonts=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=3, text="Body text", varying_fonts=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.font_features.distinct_sizes >= 2
 
     def test_size_min_leq_max(self, tmp_path):
         """size_min <= size_mean <= size_max."""
-        pdf_path = create_pdf(
-            tmp_path, pages=3, text="Some text", varying_fonts=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=3, text="Some text", varying_fonts=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.font_features.size_min <= result.font_features.size_mean
@@ -614,8 +617,11 @@ class TestLayoutFeatureAnalysis:
     def test_page_dimensions_letter(self, tmp_path):
         """US Letter page dimensions detected correctly."""
         pdf_path = create_pdf(
-            tmp_path, pages=1, text="Hello",
-            page_width=612, page_height=792,
+            tmp_path,
+            pages=1,
+            text="Hello",
+            page_width=612,
+            page_height=792,
         )
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
@@ -625,8 +631,11 @@ class TestLayoutFeatureAnalysis:
     def test_page_dimensions_a4(self, tmp_path):
         """A4 page dimensions detected correctly."""
         pdf_path = create_pdf(
-            tmp_path, pages=1, text="Hello",
-            page_width=595, page_height=842,
+            tmp_path,
+            pages=1,
+            text="Hello",
+            page_width=595,
+            page_height=842,
         )
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
@@ -667,9 +676,7 @@ class TestLayoutFeatureAnalysis:
 
     def test_multi_column_detected(self, tmp_path):
         """Multi-column layout detected when text is in two columns."""
-        pdf_path = create_pdf(
-            tmp_path, pages=1, text="Column text " * 30, multi_column=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=1, text="Column text " * 30, multi_column=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.layout_features.estimated_columns >= 2
@@ -712,8 +719,11 @@ class TestCharacterFeatureAnalysis:
         cf = result.character_features
         if cf.total_chars > 0:
             total = (
-                cf.alpha_ratio + cf.numeric_ratio + cf.punctuation_ratio
-                + cf.whitespace_ratio + cf.special_ratio
+                cf.alpha_ratio
+                + cf.numeric_ratio
+                + cf.punctuation_ratio
+                + cf.whitespace_ratio
+                + cf.special_ratio
             )
             assert abs(total - 1.0) < 0.01
 
@@ -737,8 +747,14 @@ class TestCharacterFeatureAnalysis:
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         cf = result.character_features
-        for ratio in [cf.alpha_ratio, cf.numeric_ratio, cf.punctuation_ratio,
-                      cf.whitespace_ratio, cf.special_ratio, cf.uppercase_ratio]:
+        for ratio in [
+            cf.alpha_ratio,
+            cf.numeric_ratio,
+            cf.punctuation_ratio,
+            cf.whitespace_ratio,
+            cf.special_ratio,
+            cf.uppercase_ratio,
+        ]:
             assert 0.0 <= ratio <= 1.0
 
 
@@ -752,9 +768,7 @@ class TestRepetitionFeatureAnalysis:
 
     def test_page_numbers_detected(self, tmp_path):
         """Page numbers detected when added."""
-        pdf_path = create_pdf(
-            tmp_path, pages=5, text="Content", add_page_numbers=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=5, text="Content", add_page_numbers=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.repetition_features.has_page_numbers is True
@@ -768,9 +782,7 @@ class TestRepetitionFeatureAnalysis:
 
     def test_headers_detected(self, tmp_path):
         """Repeated headers detected."""
-        pdf_path = create_pdf(
-            tmp_path, pages=5, text="Content", add_headers=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=5, text="Content", add_headers=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.repetition_features.has_headers is True
@@ -785,8 +797,11 @@ class TestRepetitionFeatureAnalysis:
     def test_repetition_ratio_bounded(self, tmp_path):
         """Repetition ratio is between 0 and 1."""
         pdf_path = create_pdf(
-            tmp_path, pages=5, text="Content",
-            add_headers=True, add_page_numbers=True,
+            tmp_path,
+            pages=5,
+            text="Content",
+            add_headers=True,
+            add_page_numbers=True,
         )
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
@@ -819,9 +834,7 @@ class TestStructuralRhythmAnalysis:
 
     def test_toc_detected(self, tmp_path):
         """TOC is detected when present."""
-        pdf_path = create_pdf(
-            tmp_path, pages=3, text="Content", add_toc=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=3, text="Content", add_toc=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.structural_rhythm.has_toc is True
@@ -837,9 +850,7 @@ class TestStructuralRhythmAnalysis:
 
     def test_link_count_with_links(self, tmp_path):
         """Links counted when present."""
-        pdf_path = create_pdf(
-            tmp_path, pages=3, text="Content", add_links=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=3, text="Content", add_links=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.structural_rhythm.link_count > 0
@@ -853,18 +864,14 @@ class TestStructuralRhythmAnalysis:
 
     def test_heading_density_with_varying_fonts(self, tmp_path):
         """Heading density detected with varying font sizes."""
-        pdf_path = create_pdf(
-            tmp_path, pages=5, text="Body content", varying_fonts=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=5, text="Body content", varying_fonts=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.structural_rhythm.heading_size_levels >= 1
 
     def test_image_density_with_images(self, tmp_path):
         """Image density is positive when images present."""
-        pdf_path = create_pdf(
-            tmp_path, pages=3, text="Content", add_images=True
-        )
+        pdf_path = create_pdf(tmp_path, pages=3, text="Content", add_images=True)
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
         assert result.structural_rhythm.image_density >= 0
@@ -891,8 +898,11 @@ class TestIntegration:
     def test_deterministic(self, tmp_path):
         """Same file produces same fingerprint twice."""
         pdf_path = create_pdf(
-            tmp_path, pages=5, text="Determinism test content " * 10,
-            varying_fonts=True, add_toc=True,
+            tmp_path,
+            pages=5,
+            text="Determinism test content " * 10,
+            varying_fonts=True,
+            add_toc=True,
         )
         fp = DocumentFingerprinter()
         result1 = fp.extract(pdf_path)
@@ -902,11 +912,17 @@ class TestIntegration:
     def test_different_docs_different_fingerprints(self, tmp_path):
         """Different documents produce different fingerprints."""
         path_a = create_pdf(
-            tmp_path / "a", pages=1, text="Short document",
+            tmp_path / "a",
+            pages=1,
+            text="Short document",
         )
         path_b = create_pdf(
-            tmp_path / "b", pages=10, text="Long document " * 50,
-            varying_fonts=True, add_toc=True, add_links=True,
+            tmp_path / "b",
+            pages=10,
+            text="Long document " * 50,
+            varying_fonts=True,
+            add_toc=True,
+            add_links=True,
         )
         fp = DocumentFingerprinter()
         vec_a = fp.extract(path_a).to_feature_vector()
@@ -918,7 +934,9 @@ class TestIntegration:
         import time
 
         pdf_path = create_pdf(
-            tmp_path, pages=100, text="Performance test content " * 20,
+            tmp_path,
+            pages=100,
+            text="Performance test content " * 20,
         )
         fp = DocumentFingerprinter()
         start = time.time()
@@ -929,9 +947,14 @@ class TestIntegration:
     def test_all_feature_groups_populated(self, tmp_path):
         """All feature groups have at least some non-default values."""
         pdf_path = create_pdf(
-            tmp_path, pages=5, text="Rich content " * 20,
-            varying_fonts=True, add_toc=True, add_links=True,
-            add_headers=True, add_page_numbers=True,
+            tmp_path,
+            pages=5,
+            text="Rich content " * 20,
+            varying_fonts=True,
+            add_toc=True,
+            add_links=True,
+            add_headers=True,
+            add_page_numbers=True,
         )
         fp = DocumentFingerprinter()
         result = fp.extract(pdf_path)
@@ -958,7 +981,9 @@ class TestIntegration:
         import math
 
         pdf_path = create_pdf(
-            tmp_path, pages=3, text="Clean data test",
+            tmp_path,
+            pages=3,
+            text="Clean data test",
             varying_fonts=True,
         )
         fp = DocumentFingerprinter()

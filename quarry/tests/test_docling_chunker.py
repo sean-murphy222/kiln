@@ -96,9 +96,7 @@ def test_no_headings_gives_empty_hierarchy_path() -> None:
 
 
 def test_letter_spacing_is_cleaned_in_chunk_text() -> None:
-    dc = _chunker_with(
-        [_dchunk("N O T   M E A S U R E M E N T", items=[_item("#/t", [1])])]
-    )
+    dc = _chunker_with([_dchunk("N O T   M E A S U R E M E N T", items=[_item("#/t", [1])])])
     c = dc.chunk_docling_document(object())[0]
     assert c.content == "NOT MEASUREMENT"
 

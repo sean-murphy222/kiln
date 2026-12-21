@@ -117,9 +117,7 @@ class TestModelResolution:
         monkeypatch.setattr(bc, "has_hf_token", lambda: True)
         assert bc.get_validation_model() == bc.DEFAULT_VALIDATION_MODEL
 
-    def test_validation_model_fallback_without_token(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_validation_model_fallback_without_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(bc, "has_hf_token", lambda: False)
         assert bc.get_validation_model() == bc.FALLBACK_VALIDATION_MODEL
 
@@ -154,9 +152,7 @@ class TestModelResolution:
         ("maybe", False),
     ],
 )
-def test_load_4bit_parsing(
-    monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
-) -> None:
+def test_load_4bit_parsing(monkeypatch: pytest.MonkeyPatch, value: str, expected: bool) -> None:
     """load_4bit() recognizes common truthy tokens, everything else is False."""
     monkeypatch.setenv("KILN_LOAD_4BIT", value)
     assert bc.load_4bit() is expected

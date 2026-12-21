@@ -3,9 +3,8 @@ Tests for CHONK FastAPI server.
 """
 
 import pytest
+from chonk.server import _state, app
 from fastapi.testclient import TestClient
-
-from chonk.server import app, _state
 
 
 @pytest.fixture(autouse=True)

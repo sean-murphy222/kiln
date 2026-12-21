@@ -78,9 +78,7 @@ class TestHierarchyAnalysis:
         tree = _build_tree([])
         analysis = HierarchyAnalysis(tree=tree)
         assert not analysis.has_errors
-        analysis.issues.append(
-            HierarchyIssue(severity="error", issue_type="test", message="err")
-        )
+        analysis.issues.append(HierarchyIssue(severity="error", issue_type="test", message="err"))
         assert analysis.has_errors
 
     def test_has_warnings(self):
@@ -108,9 +106,7 @@ class TestHierarchyAnalysis:
         tree = _build_tree(blocks)
         analysis = HierarchyAnalysis(tree=tree)
         base_score = analysis.quality_score
-        analysis.issues.append(
-            HierarchyIssue(severity="error", issue_type="test", message="err")
-        )
+        analysis.issues.append(HierarchyIssue(severity="error", issue_type="test", message="err"))
         assert analysis.quality_score < base_score
 
     def test_quality_score_clamped(self):
@@ -221,9 +217,7 @@ class TestDepthChecks:
         ]
         tree = _build_tree(blocks)
         analysis = HierarchyAnalyzer.analyze(tree)
-        depth_issues = [
-            i for i in analysis.issues if i.issue_type in ("too_deep", "too_flat")
-        ]
+        depth_issues = [i for i in analysis.issues if i.issue_type in ("too_deep", "too_flat")]
         assert len(depth_issues) == 0
 
     def test_flat_structure_flagged(self):

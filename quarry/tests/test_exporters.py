@@ -6,10 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-
-from chonk.core.document import Chunk, ChonkDocument, ChonkProject
+from chonk.core.document import ChonkDocument, Chunk
 from chonk.exporters import ExporterRegistry
-from chonk.exporters.base import BaseExporter
 
 
 class TestExporterRegistry:
@@ -68,9 +66,7 @@ class TestJSONLExporter:
         """Test exporting document to JSONL."""
         output_path = temp_dir / "export.jsonl"
 
-        path = ExporterRegistry.export_document(
-            document_with_chunks, output_path, "jsonl"
-        )
+        path = ExporterRegistry.export_document(document_with_chunks, output_path, "jsonl")
 
         assert path.exists()
 
@@ -123,9 +119,7 @@ class TestJSONExporter:
         """Test exporting document to JSON."""
         output_path = temp_dir / "export.json"
 
-        path = ExporterRegistry.export_document(
-            document_with_chunks, output_path, "json"
-        )
+        path = ExporterRegistry.export_document(document_with_chunks, output_path, "json")
 
         assert path.exists()
 
@@ -140,9 +134,7 @@ class TestJSONExporter:
         """Test that JSON export includes metadata."""
         output_path = temp_dir / "metadata.json"
 
-        path = ExporterRegistry.export_document(
-            document_with_chunks, output_path, "json"
-        )
+        path = ExporterRegistry.export_document(document_with_chunks, output_path, "json")
 
         data = json.loads(path.read_text())
 
@@ -180,9 +172,7 @@ class TestCSVExporter:
         """Test exporting document to CSV."""
         output_path = temp_dir / "export.csv"
 
-        path = ExporterRegistry.export_document(
-            document_with_chunks, output_path, "csv"
-        )
+        path = ExporterRegistry.export_document(document_with_chunks, output_path, "csv")
 
         assert path.exists()
 
