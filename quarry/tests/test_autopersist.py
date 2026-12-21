@@ -18,6 +18,11 @@ from fastapi import HTTPException
 class _FakeTester:
     """Avoids loading the embedding model during re-index on autoload."""
 
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        # Accept the model/batch-size settings the server now passes through.
+        self.args = args
+        self.kwargs = kwargs
+
     def index_documents(self, documents) -> int:
         return sum(len(d.chunks) for d in documents)
 
