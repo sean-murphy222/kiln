@@ -116,9 +116,15 @@ def test_adapt_passes_everything_to_a_var_kwargs_config() -> None:
 
 
 def test_real_sft_config_accepts_adapted_kwargs(tmp_path: Path) -> None:
-    """Whatever trl is installed, our kwargs must construct its SFTConfig."""
+    """Whatever trl is installed, our kwargs must construct its SFTConfig.
+
+    CPU-only runners: newer SFTConfig defaults to bf16 and validates GPU
+    support at construction, so force the CPU path for the test (unknown keys
+    are dropped by the adapter on older versions).
+    """
     trl = pytest.importorskip("trl")
     kwargs = sft_config_kwargs(_config(tmp_path), has_eval=True)
+    kwargs.update({"use_cpu": True, "bf16": False, "fp16": False})
     cfg = trl.SFTConfig(**tb.adapt_trainer_kwargs(kwargs, trl.SFTConfig))
     assert cfg.num_train_epochs == 2
 
