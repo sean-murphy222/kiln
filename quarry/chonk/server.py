@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from chonk.chunkers import ChunkerConfig, ChunkerRegistry
+from chonk.cleaning.normalizer import BlockNormalizer
 from chonk.comparison import StrategyComparer
 from chonk.core.document import (
     ChonkDocument,
@@ -35,6 +36,7 @@ from chonk.core.document import (
 from chonk.diagnostics import DiagnosticAnalyzer, FixOrchestrator
 from chonk.diagnostics.question_generator import QuestionGenerator
 from chonk.diagnostics.test_runner import QuestionTestRunner
+from chonk.enrichment import MetadataExtractor
 from chonk.exporters import ExporterRegistry
 from chonk.extraction import (
     ExtractionStrategy,
@@ -44,7 +46,12 @@ from chonk.extraction import (
 )
 from chonk.hierarchy import HierarchyBuilder
 from chonk.loaders import LoaderRegistry
+from chonk.qa.filters import BlockFilter
+from chonk.qa.rules import RuleSet
+from chonk.retrieval.filters import FilterCriteria, FilterOperator
 from chonk.testing import RetrievalTester
+from chonk.tier1.service import classify_pdf, effective_document_type
+from chonk.tier1.taxonomy import DocumentType
 from chonk.utils.quality import QualityAnalyzer
 
 logger = logging.getLogger(__name__)
@@ -88,6 +95,9 @@ _state: dict[str, Any] = {
         "search_mode": "hybrid",
         "rerank_enabled": False,
         "rerank_model": "ibm-granite/granite-embedding-reranker-english-r2",
+        # Stage 1: infer a metadata pre-filter from identifiers in the query
+        # (TM number, NSN, work package, ...). Soft: falls back when no match.
+        "query_auto_filter": True,
         "theme": "dark",
         "show_quality_warnings": True,
         "auto_save": True,
@@ -173,12 +183,22 @@ class SplitRequest(BaseModel):
     split_position: int  # Character position to split at
 
 
+class MetadataFilterSpec(BaseModel):
+    """One Stage 1 pre-filter condition on an enrichment field."""
+
+    field: str
+    op: str = "contains"  # eq | contains | regex | exists | not_exists | gt | lt
+    value: Any = None
+
+
 class SearchRequest(BaseModel):
     """Request for searching chunks."""
 
     query: str
     top_k: int = 5
     document_ids: list[str] | None = None
+    filters: list[MetadataFilterSpec] | None = None
+    auto_filter: bool | None = None  # None = use the server setting
 
 
 class TestQueryRequest(BaseModel):
@@ -331,10 +351,14 @@ async def upload_document(
                 "extraction_info": result.extraction_info,
                 "warnings": result.warnings,
             }
+            # Tier 1: classify the document type from its structural fingerprint.
+            doc_type = _classify_document(tmp_path, document)
+            extraction_info["classification"] = document.metadata.custom.get("classification")
         else:
             # Use standard loader for non-PDF files
             document = LoaderRegistry.load_document(tmp_path)
             document.source_path = Path(file.filename or "document")
+            doc_type = _assign_document_type(document, None)
 
         # Chunk: prefer Docling's HybridChunker when a DoclingDocument is
         # available (proper structure-aware, token-aware chunking). Otherwise
@@ -356,7 +380,9 @@ async def upload_document(
             except Exception as exc:  # pragma: no cover - defensive fallback
                 logger.warning("Docling chunking failed, using hierarchy fallback: %s", exc)
         if not chunked_with_docling:
-            ChunkerRegistry.chunk_document(
+            # QA filter + normalizer, then chunk only the blocks that passed.
+            _prepare_blocks_for_chunking(document, doc_type)
+            _chunk_unfiltered_blocks(
                 document,
                 project.settings.default_chunker,
                 ChunkerConfig(
@@ -364,6 +390,10 @@ async def upload_document(
                     overlap_tokens=project.settings.default_overlap,
                 ),
             )
+
+        # Stamp document type + extracted metadata fields on every chunk so the
+        # Stage 1 pre-filter has something to filter on.
+        _enrich_chunks(document, doc_type)
 
         # Analyze quality
         analyzer = QualityAnalyzer()
@@ -383,6 +413,8 @@ async def upload_document(
             "page_count": document.metadata.page_count,
             "chunk_count": len(document.chunks),
             "word_count": document.metadata.word_count,
+            "document_type": doc_type.value,
+            "enrichment": document.metadata.custom.get("enrichment"),
             **extraction_info,
         }
 
@@ -470,12 +502,13 @@ async def rechunk_document(document_id: str, config: ChunkConfigRequest) -> dict
         preserve_code=config.preserve_code,
     )
 
-    ChunkerRegistry.chunk_document(document, config.chunker, chunker_config)
+    _chunk_unfiltered_blocks(document, config.chunker, chunker_config)
 
     # Restore locked chunks (by replacing new chunks that overlap with locked ones)
     # For MVP, we just re-add locked chunks at the end
     # TODO: Smarter merging that preserves locked chunk positions
     document.chunks.extend(locked_chunks)
+    _enrich_chunks(document, _document_type_of(document))
 
     # Analyze quality
     analyzer = QualityAnalyzer()
@@ -706,12 +739,41 @@ async def search_chunks(request: SearchRequest) -> dict[str, Any]:
     if tester is None or not tester.is_indexed:
         raise HTTPException(status_code=400, detail="No chunks indexed")
 
-    results = tester.search(request.query, request.top_k, request.document_ids)
+    criteria = _criteria_from_specs(request.filters)
+    results = tester.search(
+        request.query,
+        request.top_k,
+        request.document_ids,
+        metadata_filters=criteria,
+        auto_filter=request.auto_filter,
+    )
 
     return {
         "query": request.query,
         "results": [r.to_dict() for r in results],
+        "filters_applied": len(criteria.conditions) if criteria else 0,
     }
+
+
+def _criteria_from_specs(specs: list[MetadataFilterSpec] | None) -> FilterCriteria | None:
+    """Translate request filter specs into ``FilterCriteria``.
+
+    Raises:
+        HTTPException: 400 on an unknown operator.
+    """
+    if not specs:
+        return None
+    criteria = FilterCriteria()
+    for spec in specs:
+        try:
+            operator = FilterOperator(spec.op.lower())
+        except ValueError:
+            valid = ", ".join(op.value for op in FilterOperator)
+            raise HTTPException(
+                status_code=400, detail=f"Unknown filter op '{spec.op}'. Use one of: {valid}"
+            ) from None
+        criteria.add(spec.field, operator, spec.value)
+    return criteria
 
 
 @router.get("/api/test/status")
@@ -993,6 +1055,7 @@ _RETRIEVAL_SETTING_KEYS = (
     "search_mode",
     "rerank_enabled",
     "rerank_model",
+    "query_auto_filter",
 )
 
 
@@ -1668,6 +1731,87 @@ _AUTOSAVE_PATH = Path(
 )
 
 
+# ---------------------------------------------------------------------------
+# Ingestion stages that used to exist only in tests/demo: Tier 1 classification,
+# QA block filtering + normalization, and metadata enrichment (T-066).
+# ---------------------------------------------------------------------------
+
+
+def _assign_document_type(document: ChonkDocument, result: Any | None) -> DocumentType:
+    """Record a classification on the document and return the effective type."""
+    doc_type = effective_document_type(result)
+    document.metadata.custom["document_type"] = doc_type.value
+    if result is not None:
+        document.metadata.custom["classification"] = result.to_dict()
+    return doc_type
+
+
+def _classify_document(pdf_path: Path, document: ChonkDocument) -> DocumentType:
+    """Tier 1: fingerprint and classify a PDF (best-effort, never raises)."""
+    return _assign_document_type(document, classify_pdf(pdf_path))
+
+
+def _document_type_of(document: ChonkDocument) -> DocumentType:
+    """Document type recorded at upload, or UNKNOWN."""
+    raw = document.metadata.custom.get("document_type") if document.metadata else None
+    try:
+        return DocumentType(raw) if raw else DocumentType.UNKNOWN
+    except ValueError:
+        return DocumentType.UNKNOWN
+
+
+def _prepare_blocks_for_chunking(document: ChonkDocument, doc_type: DocumentType) -> None:
+    """QA-filter and normalize blocks before block-based chunking.
+
+    Filtered blocks are stamped, not removed, so the block view keeps a full
+    audit trail; ``_chunk_unfiltered_blocks`` skips them.
+    """
+    try:
+        rule_set = RuleSet.for_document_type(doc_type.value)
+        qa = BlockFilter(rule_set).filter_blocks(document.blocks, document.id, doc_type.value)
+        cleaning = BlockNormalizer().normalize(document.blocks, document.id)
+        document.metadata.custom["qa_filter"] = {
+            "filtered": qa.filtered_count,
+            "total": qa.total_blocks,
+        }
+        document.metadata.custom["cleaning"] = {
+            "cleaned": cleaning.cleaned_count,
+            "operations": cleaning.operations_applied,
+        }
+    except Exception:
+        logger.exception("QA/cleaning pass failed; chunking raw blocks")
+
+
+def _chunk_unfiltered_blocks(
+    document: ChonkDocument, chunker_name: str, config: ChunkerConfig
+) -> None:
+    """Run a block chunker over the blocks that passed QA, keeping all blocks."""
+    all_blocks = document.blocks
+    kept = [b for b in all_blocks if not BlockFilter.is_filtered(b)]
+    document.blocks = kept if kept else all_blocks
+    try:
+        ChunkerRegistry.chunk_document(document, chunker_name, config)
+    finally:
+        document.blocks = all_blocks
+
+
+def _enrich_chunks(document: ChonkDocument, doc_type: DocumentType) -> None:
+    """Stamp document type and extracted metadata fields on every chunk."""
+    for chunk in document.chunks:
+        chunk.system_metadata["document_type"] = doc_type.value
+    try:
+        result = MetadataExtractor().enrich(document.chunks, doc_type, document.id)
+    except Exception:
+        logger.exception("Metadata enrichment failed")
+        return
+    document.metadata.custom["enrichment"] = {
+        "enriched_count": result.enriched_count,
+        "total_chunks": result.total_chunks,
+        "field_coverage": {k: round(v, 3) for k, v in result.field_coverage.items() if v > 0},
+        "quality_score": round(result.quality_score, 3),
+    }
+
+
 def _index_sidecar_path() -> Path:
     """Path of the embedding-vector cache stored beside the autosave file."""
     return _AUTOSAVE_PATH.with_name(_AUTOSAVE_PATH.name + ".index.npz")
@@ -1681,6 +1825,7 @@ def _new_tester() -> RetrievalTester:
         "batch_size": settings.get("embedding_batch_size"),
         "search_mode": settings.get("search_mode") or "hybrid",
         "rerank": bool(settings.get("rerank_enabled", False)),
+        "auto_filter": bool(settings.get("query_auto_filter", True)),
     }
     if settings.get("rerank_model"):
         kwargs["rerank_model"] = settings["rerank_model"]

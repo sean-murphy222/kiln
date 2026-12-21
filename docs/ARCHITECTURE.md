@@ -13,7 +13,7 @@ Transforms complex documents (primarily PDFs with embedded text) into metadata-e
 **Key design decisions:**
 - Uses traditional ML (GradientBoostingClassifier) for document type classification, not LLMs. Format detection is a classification problem with well-defined features; ML is faster, deterministic, and inspectable.
 - Structure-aware processing preserves semantic boundaries rather than using naive fixed-length chunking.
-- 3-stage metadata-filtered retrieval reduces search space by 80-90% before semantic search.
+- Metadata-filtered hybrid retrieval: a deterministic pre-filter on enrichment fields (explicit, or inferred from identifiers in the query) narrows the candidates, BM25 and dense scores are fused, and an optional cross-encoder reranks the pool. Measured on MIL-STD-40051: see `docs/RETRIEVAL_EVAL.md`.
 
 **Status:** 70% complete (Sprints 1-3)
 
@@ -146,11 +146,13 @@ Converts processed chunks to multiple output formats.
 - `chonk.exporters.csv_export` -- CSV export
 - `chonk.exporters.base` -- BaseExporter ABC and ExporterRegistry
 
-### 3-Stage Retrieval
+### Retrieval Stages (live in `chonk.testing.searcher.RetrievalTester`)
 
-1. **Stage 1 (< 100ms):** Deterministic pre-filter on metadata -- reduces search space 80-90%
-2. **Stage 2 (< 500ms):** Semantic search on the filtered subset
-3. **Stage 3:** Validation pass against expected patterns
+1. **Stage 1 (< 100ms):** Deterministic pre-filter -- document ids, explicit enrichment-field criteria (`chonk.retrieval.filters`), and identifiers inferred from the query (`chonk.retrieval.query_filters`, applied softly so a typo never empties the result).
+2. **Stage 2 (< 500ms):** Hybrid scoring on the survivors -- BM25 over the contextualized chunk text fused with dense cosine via reciprocal rank fusion (`chonk.testing.lexical`). Dense-only remains selectable.
+3. **Stage 3 (opt-in):** Cross-encoder reranking of the top_k × 4 fused candidates (`chonk.testing.reranker`, IBM granite reranker by default).
+
+Ingestion feeds Stage 1: the Tier 1 classifier runs on every PDF upload (`chonk.tier1.service`), its document type selects the QA rule set and enrichment profile, and `MetadataExtractor` stamps `enrichment_fields` and `document_type` on every chunk.
 
 ---
 

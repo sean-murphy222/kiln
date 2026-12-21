@@ -66,7 +66,11 @@ class RealQuarryRetrievalAdapter:
 
         document_ids = filters.get("document_ids") if filters else None
         limit = top_k if top_k and top_k > 0 else self.top_k
-        results = tester.search(query, top_k=limit, document_ids=document_ids)
+        kwargs: dict[str, Any] = {"top_k": limit, "document_ids": document_ids}
+        metadata = _metadata_criteria(filters)
+        if metadata is not None:
+            kwargs["metadata_filters"] = metadata
+        results = tester.search(query, **kwargs)
         return [self._to_chunk_dict(result) for result in results]
 
     @staticmethod
@@ -153,6 +157,27 @@ class LiveQuarryDocumentBrowser(DocumentBrowser):
         needle = query.lower()
         matches = [s for s in self.list_documents() if needle in s.title.lower()]
         return matches[:limit]
+
+
+def _metadata_criteria(filters: dict[str, Any] | None) -> Any:
+    """Translate a ``filters["metadata"]`` list into Quarry ``FilterCriteria``.
+
+    Each entry is ``{"field": name, "op": "contains"|"eq"|..., "value": v}``.
+    Returns ``None`` when no metadata filters were supplied.
+    """
+    specs = (filters or {}).get("metadata")
+    if not specs:
+        return None
+    from chonk.retrieval.filters import FilterCriteria, FilterOperator
+
+    criteria = FilterCriteria()
+    for spec in specs:
+        field_name = str(spec.get("field", "")).strip()
+        if not field_name:
+            continue
+        operator = FilterOperator(str(spec.get("op", "contains")).lower())
+        criteria.add(field_name, operator, spec.get("value"))
+    return criteria if criteria.conditions else None
 
 
 def _title_of(doc: Any) -> str:

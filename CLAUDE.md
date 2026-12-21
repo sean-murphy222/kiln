@@ -222,11 +222,11 @@ Quarry Tier 1 uses traditional ML (random forest, gradient boost) for document c
 
 ### 3. Metadata-Filtered Retrieval is Key
 Don't just embed and search. Always:
-1. **Stage 1:** Deterministic pre-filter on metadata (reduces search space 80-90%)
-2. **Stage 2:** Semantic search on filtered subset
-3. **Stage 3:** Validation pass against expected patterns
+1. **Stage 1:** Deterministic pre-filter on metadata — explicit criteria, or identifiers inferred from the query (TM/NSN/work package); applied softly so a typo never empties results
+2. **Stage 2:** Hybrid scoring on the filtered subset — BM25 fused with dense cosine (reciprocal rank fusion)
+3. **Stage 3:** Cross-encoder rerank of the fused candidate pool (opt-in; ~1 s/query locally)
 
-This approach is computationally efficient (critical for local deployment) and dramatically reduces false positives.
+This approach is computationally efficient (critical for local deployment) and dramatically reduces false positives. It is measured, not assumed: `scripts/eval_retrieval.py` against `quarry/eval/milstd_golden.json` (see `docs/RETRIEVAL_EVAL.md`). Re-run it whenever chunking, embeddings, or search change.
 
 ### 4. Discipline-Level Training
 Forge trains at the **discipline level**, not document level.

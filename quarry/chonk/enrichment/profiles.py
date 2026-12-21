@@ -270,12 +270,21 @@ _REGULATION_PROFILE = MetadataProfile(
 _DEFAULT_PROFILE = MetadataProfile(
     name="default",
     document_type=DocumentType.UNKNOWN,
-    description="Minimal fallback profile for unrecognized document types",
+    description=(
+        "Fallback profile for unrecognized document types: structural references "
+        "plus the universal identifiers (TM/NSN/work package/regulation numbers) "
+        "whose strict patterns rarely misfire, so Stage 1 query filters still work "
+        "when classification is unavailable (e.g. non-PDF uploads)."
+    ),
     rules=[
         _SECTION_NUMBER_RULE,
         _PARAGRAPH_REF_RULE,
         _FIGURE_REF_RULE,
         _TABLE_REF_RULE,
+        _TM_NUMBER_RULE,
+        _NSN_RULE,
+        _WORK_PACKAGE_RULE,
+        _REGULATION_NUMBER_RULE,
     ],
 )
 

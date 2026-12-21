@@ -18,6 +18,8 @@ from typing import Any
 import numpy as np
 
 from chonk.core.document import ChonkDocument, ChonkProject, Chunk, TestQuery, TestSuite
+from chonk.retrieval.filters import FilterCriteria, MetadataFilter
+from chonk.retrieval.query_filters import infer_filters
 from chonk.testing.embedder import Embedder
 from chonk.testing.lexical import BM25Index, reciprocal_rank_fusion
 from chonk.testing.reranker import DEFAULT_RERANK_MODEL, CrossEncoderReranker, Reranker
@@ -153,6 +155,7 @@ class RetrievalTester:
         rerank_model: str = DEFAULT_RERANK_MODEL,
         rrf_k: int = 60,
         candidate_multiplier: int = 4,
+        auto_filter: bool = False,
     ) -> None:
         """
         Initialize retrieval tester.
@@ -169,6 +172,10 @@ class RetrievalTester:
             rrf_k: Reciprocal-rank-fusion constant.
             candidate_multiplier: Candidate pool size for reranking, as a multiple
                 of ``top_k``.
+            auto_filter: Infer a metadata pre-filter from identifiers in each
+                query (TM number, NSN, work package, ...) and apply it softly:
+                when at least one indexed chunk matches, search is restricted to
+                the matches; otherwise the full corpus is searched.
 
         Raises:
             ValueError: If ``search_mode`` is not recognized.
@@ -179,6 +186,7 @@ class RetrievalTester:
         self.batch_size = batch_size
         self.search_mode = search_mode
         self.rerank = rerank
+        self.auto_filter = auto_filter
         self.rrf_k = rrf_k
         self.candidate_multiplier = max(1, candidate_multiplier)
         if reranker is None and rerank:
@@ -390,14 +398,25 @@ class RetrievalTester:
         query: str,
         top_k: int = 5,
         document_ids: list[str] | None = None,
+        metadata_filters: FilterCriteria | None = None,
+        auto_filter: bool | None = None,
     ) -> list[SearchResult]:
         """
         Search for chunks matching a query.
+
+        Stage 1 narrows the candidate set deterministically (document ids,
+        explicit metadata criteria, identifiers inferred from the query);
+        Stage 2 scores the survivors (dense, or BM25 + dense fused); Stage 3
+        optionally reranks with a cross-encoder.
 
         Args:
             query: Search query text
             top_k: Number of results to return
             document_ids: Optional list of document IDs to restrict search
+            metadata_filters: Explicit enrichment-field criteria. Applied
+                strictly: no match means no results.
+            auto_filter: Override the tester's ``auto_filter`` setting for this
+                query (soft, see ``__init__``).
 
         Returns:
             List of search results sorted by relevance
@@ -424,6 +443,10 @@ class RetrievalTester:
         else:
             positions = np.arange(len(self._chunks))
 
+        positions = self._apply_metadata_filters(query, positions, metadata_filters, auto_filter)
+        if positions.size == 0:
+            return []
+
         chunks = [self._chunks[i] for i in positions]
         scores = self._first_stage_scores(query, positions)
         order, final_scores = self._rank_candidates(query, chunks, scores, top_k)
@@ -443,6 +466,54 @@ class RetrievalTester:
             )
 
         return results
+
+    def _apply_metadata_filters(
+        self,
+        query: str,
+        positions: np.ndarray,
+        metadata_filters: FilterCriteria | None,
+        auto_filter: bool | None,
+    ) -> np.ndarray:
+        """Stage 1: narrow candidate positions by enrichment metadata.
+
+        Args:
+            query: Query text (source of inferred identifiers).
+            positions: Candidate indices into the full index.
+            metadata_filters: Explicit criteria (strict).
+            auto_filter: Per-call override of the inferred-filter behavior.
+
+        Returns:
+            Possibly reduced positions; empty only when an explicit filter
+            matched nothing.
+        """
+        if positions.size == 0:
+            return positions
+        mf = MetadataFilter()
+
+        if metadata_filters is not None and (
+            metadata_filters.conditions or metadata_filters.document_type
+        ):
+            positions = self._positions_matching(mf, positions, metadata_filters)
+            if positions.size == 0:
+                return positions
+
+        use_auto = self.auto_filter if auto_filter is None else auto_filter
+        if use_auto:
+            inferred = infer_filters(query)
+            if inferred.conditions:
+                narrowed = self._positions_matching(mf, positions, inferred)
+                if narrowed.size > 0:  # soft: keep everything when nothing matches
+                    positions = narrowed
+        return positions
+
+    def _positions_matching(
+        self, mf: MetadataFilter, positions: np.ndarray, criteria: FilterCriteria
+    ) -> np.ndarray:
+        """Subset of ``positions`` whose chunks satisfy ``criteria``."""
+        candidates = [self._chunks[i] for i in positions]
+        passed = {id(c) for c in mf.filter(candidates, criteria).passed}
+        keep = [pos for pos, chunk in zip(positions, candidates) if id(chunk) in passed]
+        return np.array(keep, dtype=int)
 
     def _first_stage_scores(self, query: str, positions: np.ndarray) -> np.ndarray:
         """Dense cosine scores, fused with BM25 in hybrid mode.
